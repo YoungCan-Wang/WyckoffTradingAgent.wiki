@@ -1,31 +1,69 @@
 # 03. 核心架构与业务管线 (System Architecture)
 
-本项目采用松耦合（Loose Coupling）的设计，结合了纯函数计算、批处理任务（Batch Job）、和第三方的 Serverless 模型推送。对于从 **Native Android / Java** 开发转型过来的你，可以按如下的对比快速在大脑建立映射模型。
-
-## 📍 全局调度 —— GitHub Actions (类似 WorkManager)
-股票数据每天只在盘后收盘时（15:00 后）才有定论，因此我们不需要 App 里的 `EventBus` 或者长链接。整个系统就像一个配置在手机后端的定时任务 `AlarmManager` / `WorkManager`：
-每当北京时间 18:30 到来，GitHub 的服务器就会启动一台容器（Container），挂载上你的环境变量（`.env`）并依序运行所有的 Python 脚本。
-
-## 📍 Step 2：Wyckoff Funnel (相当于 RxJava 操作符)
-你在 `wyckoff_engine.py` 里看到的逻辑，就是一个超大的 `List<Stock>` 数据流过滤：
-1. **Layer 1 (剥离垃圾)**: `filter { it.isMainBoard() && !it.isST() && it.avgAmount > 50M }`，剔除了死水股票。
-2. **Layer 2 (大盘强弱)**: 算分，并在 `List` 排序后 `take(top25%)`，留下表现凌厉的强者。
-3. **Layer 3 (行业共振)**: 使用 `groupBy { it.sector }` 分组聚合后，挑出最热的赛道。
-4. **Layer 4 (微观触发)**: `map { detectSpring(it) }`，正则匹配威科夫的底部分歧信号（Spring/LPS/EVR）。
-
-**为何设计成无副作用（Pure Function）？**
-你看到在 `engine` 中没有任何发起网络获取数据的代码，就是为了让 `run_funnel` 可以被传入任意伪造、截取的“历史快照 `Snapshot`”，使得你在测试时可以直接 Replay 这个流程，而不依赖外网。
-
-## 📍 Step 3：Tape Reader (相当于 Retrofit 网络请求)
-大语言模型（LLM/Gemini等）负责语义和盘口解读（见 [04. AI 与 RAG 集成](Tech_LLM_RAG_Integration.md)）。
-这里相当于你做了一个极简的包装对象 `RequestDTO` 发送给云端服务器，带回后通过回调（Webhook）把报告投递到飞书。
-
-## 📍 Step 4：OMS 订单系统 (相当于 State Machine 与 Room DB)
-在全自动的系统闭环中，这一步是最危机的防线。OMS（Order Management System）维护了一个账本。
-- **Supabase 对接**: 使用 `USER_LIVE` 数据集作为远程数据库（类似后端的 MySQL / 你的本地 Room 数据库）。
-- **物理熔断 / Crash 模式**: 在 `premarket_risk_job.py`（盘前风控作业）中，系统会去嗅探当天的宏观情绪（比如 A50/富时开盘急跌、VIX 恐慌指数飙升）。如果判定大盘“药丸”，系统会抛出一个**全局未受检异常（Uncaught Exception）**，强制降权或驳回 AI 在 Step3 提出的所有买入（PROBE/ATTACK）动作。
+本文描述当前生产管线的真实执行路径（与代码一致口径）。
 
 ---
-💡 **扩展缩略语（Abbreviations）：**
-- **OMS / O&E (Order Management Scheme / Execution)**：用于处理资产配置、防止穿仓、控制单比资金量（Position Sizing）的系统。
-- **POJO (Plain Old Java Object)** / **DTO (Data Transfer Object)**：这里指我们在输送给大模型时，提纯清洗过的 K 线截面数据包，屏蔽了无意义的长序列历史以节省 Token 和计算注意力（Attention）。
+
+## 1) 全局调度：GitHub Actions
+
+系统由两个核心定时任务驱动：
+- `Wyckoff Funnel`：北京时间 **周日到周四 18:30**（UTC `30 10 * * 0-4`）
+- `Premarket Risk`：北京时间 **周一到周五 08:30**（UTC `30 0 * * 1-5`）
+
+说明：GitHub Actions 运行在临时容器中，配置来自 **GitHub Secrets**，不是运行时读取本地 `.env` 文件。
+
+---
+
+## 2) 主流水线：`daily_job.py`
+
+`daily_job.py` 串联三段：
+1. **Step2 - `wyckoff_funnel.py`**：全市场筛选 + 飞书候选推送
+2. **Step3 - `step3_batch_report.py`**：候选股批量 AI 研报 + RAG 防雷
+3. **Step4 - `step4_rebalancer.py`**：私人账户 OMS 决断 + Telegram 私密推送
+
+其中：
+- Step2 失败会使任务失败（阻断）
+- Step3/Step4 可降级（按当前实现，不一定阻断整条流水线）
+
+---
+
+## 3) Step2：Wyckoff Funnel 计算引擎
+
+`core/wyckoff_engine.py` 是纯计算核心，按四层筛选：
+- Layer1：流动性与基础质量过滤（主板/创业板、ST、市值、成交额）
+- Layer2：趋势与强弱过滤（MA、RS、RPS）
+- Layer3：行业共振过滤（通过率 + 行业强度）
+- Layer4：触发器检测（Spring / LPS / EVR）
+
+补充：生产脚本在 Step2 外层还做宏观水温/广度分析与参数动态调节。
+
+---
+
+## 4) Step3：LLM 批量研报
+
+Step3 输入为 Step2 候选，不直接喂原始长表，而是构造结构化特征切片给模型。
+
+能力边界：
+- 输出交易建议文本与分组结论
+- 不直接拥有账户执行权
+
+RAG 防雷会在模型前后参与，命中负面事件可一票否决候选。
+
+---
+
+## 5) Step4：OMS 风控执行层
+
+Step4 才是账户层决策出口：
+- 读取账户状态（Supabase/环境变量兜底）
+- 统一预算、仓位、止损与规则约束
+- 在风险状态下可强制拦截买入类动作
+
+重要：`Premarket Risk` 任务主要负责盘前预警，不是通过“抛全局异常”直接中断主流水线。
+
+---
+
+## 6) 数据可复现性
+
+系统支持将全量取数落盘为 `data/funnel_snapshots` 快照目录，用于离线回放与回测。
+
+这使得“网络波动问题”和“策略参数效果”可以被拆开分析。
