@@ -11,7 +11,7 @@
 默认边界：
 - 日线级别回放
 - 不模拟盘口深度、滑点、涨跌停排队成交
-- 市值/行业映射使用当前截面（存在偏差，见第 5 节）
+- 市值/行业映射使用当前截面（存在偏差，见第 6 节）
 
 ---
 
@@ -29,11 +29,17 @@
 - `--take-profit`（如 `10`）
 - `--sltp-priority stop_first|take_first`
 
+当前默认值（2026-03）：
+- `--hold-days 5`
+- `--exit-mode sltp`
+- `--stop-loss -7`
+- `--take-profit 0`
+
 ---
 
 ## 3) 两种离场口径
 
-### A. `close_only`（默认）
+### A. `close_only`（历史口径）
 - 仅按持有天数离场
 - 到 `hold_days` 对应锚点交易日后，按锚点日（或其后首个可得日）收盘价离场
 - 适合做“策略方向”与历史口径对比
@@ -47,7 +53,14 @@
 
 ---
 
-## 4) 推荐对比方式（避免误判）
+## 4) 风险统计（summary 内默认输出）
+
+- `最大回撤(逐笔复利)`：按逐笔收益串接净值曲线后的峰谷回撤
+- `VaR95(单笔收益)`：收益分布 5% 分位
+- `CVaR95(最差5%均值)`：所有 `ret <= VaR95` 的条件均值
+- `最长连续亏损笔数`：连续 `ret < 0` 的最长长度
+
+## 5) 推荐对比方式（避免误判）
 
 做参数平原验证时，建议固定以下条件：
 - 固定同一份 snapshot
@@ -59,7 +72,7 @@
 
 ---
 
-## 5) 当前已知偏差（必须阅读）
+## 6) 当前已知偏差（必须阅读）
 
 ### Look-ahead Bias
 市值和行业映射使用当前截面，历史阶段可能被“偷看答案”。
@@ -73,21 +86,21 @@
 
 ---
 
-## 6) 命令示例
+## 7) 命令示例
 
 ```bash
-# 默认口径（close_only）
+# 默认口径（当前：sltp -7 / tp=0）
 python -m scripts.backtest_runner \
   --start 2025-09-01 --end 2026-03-03 \
   --hold-days 5 --top-n 3 --board all --sample-size 0 \
   --snapshot-dir data/funnel_snapshots/full_fetch_20260304_135807 \
-  --exit-mode close_only --output-dir analysis/backtest_current
+  --exit-mode sltp --stop-loss -7 --take-profit 0 --sltp-priority stop_first \
+  --output-dir analysis/backtest_current
 
-# 止盈止损口径（sltp）
+# 历史对照口径（close_only）
 python -m scripts.backtest_runner \
   --start 2025-09-01 --end 2026-03-03 \
   --hold-days 5 --top-n 3 --board all --sample-size 0 \
   --snapshot-dir data/funnel_snapshots/full_fetch_20260304_135807 \
-  --exit-mode sltp --stop-loss -5 --take-profit 10 --sltp-priority stop_first \
-  --output-dir analysis/backtest_current_sltp
+  --exit-mode close_only --output-dir analysis/backtest_current_close_only
 ```

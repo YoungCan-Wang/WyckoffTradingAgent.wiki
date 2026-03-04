@@ -18,6 +18,12 @@
 - UTC cron：`30 0 * * 1-5`
 - 主脚本：`scripts/premarket_risk_job.py`
 
+### Backtest Grid（手动研究）
+- 工作流名：`Backtest Grid`
+- 触发方式：`workflow_dispatch` 手动触发
+- 参数矩阵：`hold_days=[5,6,7,8] × stop_loss=[-6,-7,-8,-9] × take_profit=0`
+- 主脚本：`scripts/backtest_runner.py`
+
 ---
 
 ## 2) Secrets 建议清单
