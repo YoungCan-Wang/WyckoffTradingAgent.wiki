@@ -19,6 +19,7 @@
 - [03. 核心架构与业务管线](03_Tech_Architecture.md)
 - [04. AI 与 RAG 集成](04_Tech_LLM_RAG_Integration.md)
 - [06. GitHub Actions 运维手册](06_Actions_Operations.md)
+- [08. Python 工程实践与项目设计](08_Tech_Python_Engineering.md)
 
 ### 🧪 回测与研究篇
 - [05. 回测方法学（当前实现）](05_Backtest_Methodology.md)
