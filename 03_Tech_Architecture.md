@@ -7,8 +7,8 @@
 ## 1) 全局调度：GitHub Actions
 
 系统由两个核心定时任务驱动：
-- `Wyckoff Funnel`：北京时间 **周日到周四 18:30**（UTC `30 10 * * 0-4`）
-- `Premarket Risk`：北京时间 **周一到周五 08:30**（UTC `30 0 * * 1-5`）
+- `Wyckoff Funnel`：北京时间 **周日到周四 18:25**（UTC `25 10 * * 0-4`）
+- `Premarket Risk`：北京时间 **周一到周五 08:28**（UTC `28 0 * * 1-5`）
 
 说明：GitHub Actions 运行在临时容器中，配置来自 **GitHub Secrets**，不是运行时读取本地 `.env` 文件。
 
@@ -31,9 +31,9 @@
 
 `core/wyckoff_engine.py` 是纯计算核心，按四层筛选：
 - Layer1：流动性与基础质量过滤（主板/创业板、ST、市值、成交额）
-- Layer2：趋势与强弱过滤（MA、RS、RPS）
-- Layer3：行业共振过滤（通过率 + 行业强度）
-- Layer4：触发器检测（Spring / LPS / EVR）
+- Layer2：分通道强弱过滤（主升浪、潜伏、吸筹三个维度的技术条件测算）
+- Layer3：行业特征打标（弱过滤，仅计算 Top 行业但不强行剔除标的）
+- Layer4：威科夫触发器检测（Spring / LPS / EVR 等价格博弈痕迹）
 
 补充：生产脚本在 Step2 外层还做宏观水温/广度分析与参数动态调节。
 
