@@ -30,9 +30,9 @@
 - `--sltp-priority stop_first|take_first`
 
 当前默认值（2026-03）：
-- `--hold-days 5`
+- `--hold-days 15`
 - `--exit-mode sltp`
-- `--stop-loss -7`
+- `--stop-loss -9`
 - `--take-profit 0`
 
 ---
@@ -89,18 +89,18 @@
 ## 7) 命令示例
 
 ```bash
-# 默认口径（当前：sltp -7 / tp=0）
+# 默认口径（当前：sltp -9 / tp=0）
 python -m scripts.backtest_runner \
   --start 2025-09-01 --end 2026-03-03 \
-  --hold-days 5 --top-n 3 --board all --sample-size 0 \
+  --hold-days 15 --top-n 3 --board all --sample-size 0 \
   --snapshot-dir data/funnel_snapshots/full_fetch_20260304_135807 \
-  --exit-mode sltp --stop-loss -7 --take-profit 0 --sltp-priority stop_first \
+  --exit-mode sltp --stop-loss -9 --take-profit 0 --sltp-priority stop_first \
   --output-dir analysis/backtest_current
 
 # 历史对照口径（close_only）
 python -m scripts.backtest_runner \
   --start 2025-09-01 --end 2026-03-03 \
-  --hold-days 5 --top-n 3 --board all --sample-size 0 \
+  --hold-days 15 --top-n 3 --board all --sample-size 0 \
   --snapshot-dir data/funnel_snapshots/full_fetch_20260304_135807 \
   --exit-mode close_only --output-dir analysis/backtest_current_close_only
 ```

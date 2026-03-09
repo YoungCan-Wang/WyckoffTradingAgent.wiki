@@ -8,14 +8,14 @@
 
 ### Wyckoff Funnel
 - 工作流名：`Wyckoff Funnel`
-- 调度：北京时间 **周日到周四 18:30**
-- UTC cron：`30 10 * * 0-4`
+- 调度：北京时间 **周日到周四 18:25**
+- UTC cron：`25 10 * * 0-4`
 - 主脚本：`scripts/daily_job.py`
 
 ### Premarket Risk
 - 工作流名：`Premarket Risk`
-- 调度：北京时间 **周一到周五 08:30**
-- UTC cron：`30 0 * * 1-5`
+- 调度：北京时间 **周一到周五 08:28**
+- UTC cron：`28 0 * * 1-5`
 - 主脚本：`scripts/premarket_risk_job.py`
 
 ### Backtest Grid（手动研究）

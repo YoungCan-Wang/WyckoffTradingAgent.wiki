@@ -28,9 +28,9 @@
 ---
 
 ## 当前默认回测口径（2026-03）
-- `hold_days=5`
+- `hold_days=15`
 - `exit_mode=sltp`
-- `stop_loss=-7%`
+- `stop_loss=-9%`
 - `take_profit=0`（不设止盈）
 - summary 强制输出：`最大回撤 / VaR95 / CVaR95 / 最长连亏`
 
