@@ -31,3 +31,6 @@
 💡 **扩展缩略语（Abbreviations）：**
 - **TR (Trading Range)**：交易区间。指股票在一段时间内横盘震荡的矩形箱体，价格波动不大，是主力吸筹（Accumulation）或派发（Distribution）的温床。
 - **Stop-Loss**：止损单。跌破预设价格即无条件卖出。Spring 的目的就是为了吃掉挂在支撑位下方的这些 Stop-Loss 单。
+
+---
+> 更多术语请参阅主仓库 [`GLOSSARY.md`](https://github.com/YoungCan-Wang/Wyckoff-Analysis/blob/main/GLOSSARY.md)（完整速查手册）或 [09. 板块轮动与大盘水温](09_Finance_Sector_Rotation_Regime.md)。

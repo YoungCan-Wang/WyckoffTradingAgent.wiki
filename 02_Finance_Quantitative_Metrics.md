@@ -47,3 +47,6 @@
 💡 **扩展缩略语（Abbreviations）：**
 - **PEG (Price/Earnings to Growth)**：市盈率相对盈利增长比率。评估股票估值是否被高估，低于 1 一般被认为是低估。
 - **Nav (Net Asset Value)**：净资产价值。在你的持仓系统中代表总资金和总权益。
+
+---
+> 更多术语请参阅主仓库 [`GLOSSARY.md`](https://github.com/YoungCan-Wang/Wyckoff-Analysis/blob/main/GLOSSARY.md)（完整速查手册）或 [09. 板块轮动与大盘水温](09_Finance_Sector_Rotation_Regime.md)。

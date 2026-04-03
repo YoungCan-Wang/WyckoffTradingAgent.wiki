@@ -22,18 +22,20 @@
 - `--top-n`：每日最多纳入样本的股票数
 - `--sample-size`：股票池采样数量（0 表示全量）
 - `--snapshot-dir`：快照目录
+- `--regime-filter`：启用大盘水温仓位控制（v2.1 新增）
 
 离场相关：
 - `--exit-mode close_only|sltp`
-- `--stop-loss`（如 `-5`）
-- `--take-profit`（如 `10`）
+- `--stop-loss`（如 `-7`）
+- `--take-profit`（如 `18`，设 `0` 表示不止盈）
 - `--sltp-priority stop_first|take_first`
 
-当前默认值（2026-03）：
-- `--hold-days 15`
+当前默认值（2026-04，Grid 搜索）：
+- `--hold-days [5,6,7,8]`
 - `--exit-mode sltp`
-- `--stop-loss -9`
+- `--stop-loss [-6,-7,-8,-9]`
 - `--take-profit 0`
+- `--regime-filter`（启用水温仓控）
 
 ---
 
@@ -86,21 +88,53 @@
 
 ---
 
-## 7) 命令示例
+## 7) 大盘水温仓位控制（v2.1 新增）
+
+`--regime-filter` 启用后，每日选出候选股后根据当日大盘水温裁剪实际开仓数量：
+
+| 水温 | 仓位比例 | 行为 |
+|------|---------|------|
+| NEUTRAL | 100% | 满额选 TopN |
+| RISK_ON / PANIC_REPAIR | 50% | 只选 TopN 的前半 |
+| RISK_OFF | 30% | 只选前 30% |
+| CRASH | 0% | 当日不开新仓 |
+
+实测 2025-10 ~ 2026-04：NEUTRAL 期间平均收益 +1.17%，RISK_ON 期间 -1.54%，CRASH 期间 -3.2%。
+
+详见 [09. 板块轮动与大盘水温](09_Finance_Sector_Rotation_Regime.md)。
+
+---
+
+## 8) 两阶段快照回测架构（GitHub Actions）
+
+为解决 tushare API 的 IP 限制（最多 2 个）和频率限制（500 次/分钟），`Backtest Grid` workflow 采用两阶段设计：
+
+| 阶段 | Job | Runner 数 | 网络调用 |
+|------|-----|-----------|---------|
+| Phase 1 | `fetch` | 1 个 | tushare 拉取全量 → 导出 `hist_full.csv.gz` + `benchmark_main.csv` 为 artifact |
+| Phase 2 | `grid`（needs: fetch） | 16 个并行 | 零网络请求 — 从 artifact 读快照 |
+| Phase 3 | `notify`（needs: grid） | 1 个 | 汇总 16 格结果 → 飞书 webhook 通知 |
+
+这样只有 1 个 IP 在 Phase 1 访问 tushare，16 个并行回测 job 各自读本地快照，互不干扰。
+
+---
+
+## 9) 命令示例
 
 ```bash
-# 默认口径（当前：sltp -9 / tp=0）
+# 当前口径（2026-04：sltp + regime-filter）
 python -m scripts.backtest_runner \
-  --start 2025-09-01 --end 2026-03-03 \
-  --hold-days 15 --top-n 3 --board all --sample-size 0 \
-  --snapshot-dir data/funnel_snapshots/full_fetch_20260304_135807 \
-  --exit-mode sltp --stop-loss -9 --take-profit 0 --sltp-priority stop_first \
+  --start 2025-10-01 --end 2026-04-03 \
+  --hold-days 7 --top-n 3 --board all --sample-size 0 \
+  --snapshot-dir data/funnel_snapshots/full_fetch_20260403 \
+  --exit-mode sltp --stop-loss -7 --take-profit 0 --sltp-priority stop_first \
+  --regime-filter \
   --output-dir analysis/backtest_current
 
-# 历史对照口径（close_only）
+# 历史对照口径（close_only，无水温控制）
 python -m scripts.backtest_runner \
-  --start 2025-09-01 --end 2026-03-03 \
-  --hold-days 15 --top-n 3 --board all --sample-size 0 \
-  --snapshot-dir data/funnel_snapshots/full_fetch_20260304_135807 \
-  --exit-mode close_only --output-dir analysis/backtest_current_close_only
+  --start 2025-10-01 --end 2026-04-03 \
+  --hold-days 7 --top-n 3 --board all --sample-size 0 \
+  --snapshot-dir data/funnel_snapshots/full_fetch_20260403 \
+  --exit-mode close_only --output-dir analysis/backtest_close_only
 ```

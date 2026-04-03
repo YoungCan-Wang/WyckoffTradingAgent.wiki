@@ -14,6 +14,8 @@
 ### 🌟 金融交易篇
 - [01. 威科夫理论：探寻主力的足迹](01_Finance_Wyckoff_Method.md)
 - [02. 量化选股因子：截面强弱与防守带](02_Finance_Quantitative_Metrics.md)
+- [09. 板块轮动与大盘水温：A 股适配策略](09_Finance_Sector_Rotation_Regime.md) *(v2.1 新增)*
+- **完整术语速查** → 主仓库 [`GLOSSARY.md`](https://github.com/YoungCan-Wang/Wyckoff-Analysis/blob/main/GLOSSARY.md)
 
 ### 💻 技术实现篇
 - [03. 核心架构与业务管线](03_Tech_Architecture.md)
@@ -27,11 +29,12 @@
 
 ---
 
-## 当前默认回测口径（2026-03）
-- `hold_days=15`
+## 当前默认回测口径（2026-04）
+- `hold_days=[5,6,7,8]`（Grid 搜索）
 - `exit_mode=sltp`
-- `stop_loss=-9%`
+- `stop_loss=[-6,-7,-8,-9]`（Grid 搜索）
 - `take_profit=0`（不设止盈）
+- `regime_filter=True`（大盘水温仓位控制）
 - summary 强制输出：`最大回撤 / VaR95 / CVaR95 / 最长连亏`
 
 ---
