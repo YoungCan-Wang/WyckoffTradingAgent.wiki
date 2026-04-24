@@ -20,6 +20,7 @@
 ### 💻 技术实现篇
 - [03. 核心架构与业务管线](03_Tech_Architecture.md)
 - [04. AI 与 RAG 集成](04_Tech_LLM_RAG_Integration.md)
+- [10. Agent Loop 与 Harness 设计](10_Tech_Agent_Loop_and_Harness.md) *(2026-04 新增)*
 - [06. GitHub Actions 运维手册](06_Actions_Operations.md)
 - [08. Python 工程实践与项目设计](08_Tech_Python_Engineering.md)
 

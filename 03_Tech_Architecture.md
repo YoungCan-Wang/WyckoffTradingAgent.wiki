@@ -69,3 +69,28 @@ Step4 才是账户层决策出口：
 系统支持将全量取数落盘为 `data/funnel_snapshots` 快照目录，用于离线回放与回测。
 
 这使得“网络波动问题”和“策略参数效果”可以被拆开分析。
+
+---
+
+## 7) 交互式 Agent Runtime
+
+当前项目不是只有定时任务流水线，还同时维护两条交互式 Agent 运行时：
+
+- **Web / Streamlit 路径**
+  - 入口：`streamlit_app.py`
+  - Agent：`agents/wyckoff_chat_agent.py`
+  - 会话管理：`agents/session_manager.py`
+  - 运行时：Google ADK `LlmAgent` + `Runner`
+- **Terminal / Textual TUI 路径**
+  - 入口：`cli/__main__.py`
+  - UI：`cli/tui.py`
+  - Loop：`cli/agent.py`
+  - Provider：`cli/providers/*`
+
+两条路径复用同一批核心业务工具（主要来自 `agents/chat_tools.py`），但运行时实现不同：
+
+- Web 侧重点是 ADK 原生对话、Streamlit 页面和多用户会话
+- TUI 侧重点是本地终端体验、provider fallback、后台任务、命令式工具扩展
+
+补充说明：
+- 这两条 runtime 的对齐设计、loop guard 和回归 harness，见 [10. Agent Loop 与 Harness 设计](10_Tech_Agent_Loop_and_Harness.md)
