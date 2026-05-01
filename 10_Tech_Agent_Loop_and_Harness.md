@@ -128,9 +128,9 @@ loop 不需要理解业务细节，只要知道：
 
 目前落地的硬约束场景：
 
-- 持仓列表查询 → `get_portfolio`
-- 持仓体检 / 审判 → `diagnose_portfolio`
-- 对“做一下体检”这类上下文依赖型 follow-up，会结合最近对话判断是否仍在讨论持仓
+- 持仓列表查询 → `portfolio(mode=”view”)`
+- 持仓体检 / 审判 → `portfolio(mode=”diagnose”)`
+- 对”做一下体检”这类上下文依赖型 follow-up，会结合最近对话判断是否仍在讨论持仓
 
 ### 4.2 Loop 不再把“计划文本”当完成
 
@@ -213,9 +213,9 @@ loop 不需要理解业务细节，只要知道：
 
 当前覆盖的关键回归：
 
-1. 上下文跟进型“做一下体检”能够识别为 `diagnose_portfolio`
+1. 上下文跟进型”做一下体检”能够识别为 `portfolio(mode=”diagnose”)`
 2. 模型第一轮只给计划时，loop 会自动补救并继续执行工具
-3. 模型直接口胡持仓列表时，loop 会强制补 `get_portfolio`
+3. 模型直接口胡持仓列表时，loop 会强制补 `portfolio(mode=”view”)`
 4. 非 mandatory tool 场景不会被误触发重试
 5. 当模型连续两次不执行工具时，会输出显式 warning，而不是静默成功
 
@@ -244,8 +244,8 @@ loop 不需要理解业务细节，只要知道：
 当前 mandatory tool 规则只先固化了最容易出事故的持仓链路。后续可继续往下扩：
 
 - 大盘水温查询 → 强制 `get_market_overview`
-- 信号池查询 → 强制 `get_signal_pending`
-- 推荐跟踪查询 → 强制 `get_recommendation_tracking`
+- 信号池查询 → 强制 `query_history(type="signal")`
+- 推荐跟踪查询 → 强制 `query_history(type="recommendation")`
 
 更进一步的方向：
 
