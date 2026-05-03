@@ -21,28 +21,31 @@
 
 ## 2) 当前实现结构
 
-### 2.1 双栈 Agent Runtime
+### 2.1 三栈 Agent Runtime
 
-项目当前同时维护两条交互式 Agent 栈：
+项目当前维护三条交互式 Agent 栈：
 
-- **Web / Streamlit / ADK 栈**
+- **React Web / CF Pages 栈** — 主力 Web 端
+  - 入口：`web/apps/web/src/lib/chat-agent.ts`
+  - 运行时：Vercel AI SDK `generateText`（`maxSteps=10`）
+  - 边缘代理：CF Pages Functions（`web/functions/api/llm-proxy/`）
+- **Streamlit / ADK 栈** — 仅保留数据导出
   - 入口：`streamlit_app.py`
-  - Agent 定义：`agents/wyckoff_chat_agent.py`
-  - 会话管理：`agents/session_manager.py`
   - 运行时：Google ADK `LlmAgent` + `Runner`
-- **Terminal / TUI / 自定义 loop 栈**
+- **Terminal / TUI / 自定义 loop 栈** — 完整能力
   - 入口：`cli/__main__.py`
   - UI：`cli/tui.py`
   - Loop：`cli/agent.py`
   - Provider：`cli/providers/*`
 
-两条栈共用核心金融工具与研究能力，但运行时机制不同：
+三条栈共用核心金融工具与研究能力，但运行时机制不同：
 
-- Web 栈更偏产品化页面、多用户会话、ADK 原生工具调用
-- Terminal 栈更偏本地终端、provider fallback、后台任务和命令式扩展
+- React Web 栈偏 CF Pages 边缘部署、模型快速切换、DeepSeek R1 兼容
+- Streamlit 栈在 MVP 阶段支撑了产品验证，已不再迭代
+- Terminal 栈偏本地终端、provider fallback、后台任务、Agent 记忆和命令式扩展
 
 本文聚焦的是 **Terminal 栈的 loop / harness 设计**。  
-Web / ADK 栈依然存在，而且当前的 `tests/test_chat_agent_e2e.py` 更接近它的 prompt routing smoke test。
+`tests/test_chat_agent_e2e.py` 更接近 Streamlit/ADK 栈的 prompt routing smoke test。
 
 ### 2.2 CLI/TUI 双 loop
 

@@ -20,16 +20,17 @@
 - Prompt：`core/wyckoff_single_prompt.py`
 - 用途：针对指定标的做深度单点分析
 
-### C. 对话 Agent 路径（Web + TUI）
-- Web 入口：`streamlit_app.py` + `agents/wyckoff_chat_agent.py`
+### C. 对话 Agent 路径（React Web + TUI）
+- React Web 入口：`web/apps/web/src/lib/chat-agent.ts`（Vercel AI SDK，10 个工具，CF Pages Functions 边缘代理）
 - Terminal 入口：`cli/__main__.py` + `cli/tui.py` + `cli/agent.py`
-- 工具层：`agents/chat_tools.py`（Web/CLI 共用核心金融工具），CLI 额外扩展本地命令/文件/Web 抓取工具
+- 工具层：`agents/chat_tools.py`（共用核心金融工具），CLI 额外扩展本地命令/文件/Web 抓取工具
 - 用途：围绕持仓、行情、信号、全市场扫描、操作建议做多轮自然语言交互
 
 注意：
-- Web 路径基于 Google ADK `LlmAgent`
+- React Web 路径基于 Vercel AI SDK `generateText`（`compatibility: 'compatible'`）
 - Terminal 路径基于自定义 provider + tool loop
-- 两者都是“Agent”，但 runtime 机制不同，不能混为一谈
+- 两者都是”Agent”，但 runtime 机制不同，不能混为一谈
+- Streamlit 路径（Google ADK）仅保留数据导出功能，不再迭代
 
 对 Terminal loop 的 guard 和 deterministic harness，见 [10. Agent Loop 与 Harness 设计](10_Tech_Agent_Loop_and_Harness.md)
 

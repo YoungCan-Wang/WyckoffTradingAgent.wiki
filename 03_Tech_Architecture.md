@@ -74,23 +74,28 @@ Step4 才是账户层决策出口：
 
 ## 7) 交互式 Agent Runtime
 
-当前项目不是只有定时任务流水线，还同时维护两条交互式 Agent 运行时：
+当前项目不是只有定时任务流水线，还同时维护三条交互式 Agent 运行时：
 
-- **Web / Streamlit 路径**
+- **React Web (CF Pages) 路径** — 主力 Web 端
+  - 入口：`web/apps/web/`
+  - Agent：`web/apps/web/src/lib/chat-agent.ts`（Vercel AI SDK `generateText` + 10 个工具）
+  - 边缘代理：`web/functions/api/llm-proxy/[[path]].ts`（CF Pages Functions）
+  - 运行时：Vercel AI SDK，`maxSteps=10` 多轮工具调用
+- **Streamlit 路径** — 仅保留数据导出功能
   - 入口：`streamlit_app.py`
   - Agent：`agents/wyckoff_chat_agent.py`
-  - 会话管理：`agents/session_manager.py`
   - 运行时：Google ADK `LlmAgent` + `Runner`
-- **Terminal / Textual TUI 路径**
+- **Terminal / Textual TUI 路径** — 完整能力
   - 入口：`cli/__main__.py`
   - UI：`cli/tui.py`
   - Loop：`cli/agent.py`
   - Provider：`cli/providers/*`
 
-两条路径复用同一批核心业务工具（主要来自 `agents/chat_tools.py`），但运行时实现不同：
+三条路径复用同一批核心业务工具（主要来自 `agents/chat_tools.py`），但运行时实现不同：
 
-- Web 侧重点是 ADK 原生对话、Streamlit 页面和多用户会话
-- TUI 侧重点是本地终端体验、provider fallback、后台任务、命令式工具扩展
+- React Web 侧重点是 CF Pages 边缘部署、模型快速切换、DeepSeek R1 兼容
+- Streamlit 框架仅支撑了 MVP 阶段，已不再迭代新功能
+- TUI 侧重点是本地终端体验、provider fallback、后台任务、Agent 记忆、上下文压缩
 
 补充说明：
-- 这两条 runtime 的对齐设计、loop guard 和回归 harness，见 [10. Agent Loop 与 Harness 设计](10_Tech_Agent_Loop_and_Harness.md)
+- Terminal 栈的 loop guard 和回归 harness，见 [10. Agent Loop 与 Harness 设计](10_Tech_Agent_Loop_and_Harness.md)
