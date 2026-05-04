@@ -14,6 +14,7 @@
 - 入口：`scripts/step3_batch_report.py`
 - 输入：Step2 候选股 + 结构化特征切片
 - 输出：观察池/操作池/研报文本（可附 RAG 防雷剔除清单）
+- 公开推送可附一份合规版市场观察简报，由 `core/compliance_report.py` 从脱敏统计生成，不暴露个股代码、名称或交易动作词
 
 ### B. 单股分析路径（交互场景）
 - 入口：`core/single_stock_logic.py`
@@ -30,7 +31,7 @@
 - React Web 路径基于 Vercel AI SDK `generateText`（`compatibility: 'compatible'`）
 - Terminal 路径基于自定义 provider + tool loop
 - 两者都是”Agent”，但 runtime 机制不同，不能混为一谈
-- Streamlit 路径（Google ADK）仅保留数据导出功能，不再迭代
+- Streamlit 路径（Google ADK）处于维护模式，保留历史入口与单股/导出等能力，新功能优先进入 React Web 与 CLI
 
 对 Terminal loop 的 guard 和 deterministic harness，见 [10. Agent Loop 与 Harness 设计](10_Tech_Agent_Loop_and_Harness.md)
 
@@ -50,7 +51,18 @@
 
 ---
 
-## 3) RAG 防雷机制
+## 3) 合规版市场观察简报
+
+主研报仍是内部策略材料；公开/群发口径可以走合规简报：
+
+- 输入只包含大盘水温、广度、量能、Trend/Accum 分布、行业聚集、触发形态数量和 RAG veto 数量。
+- 生成链路优先使用低成本 OpenAI-compatible 通道：`OPENROUTER_*` 优先，其次 `EFFICIENCY_*`。
+- 输出前会做确定性校验，拦截 6 位股票代码、个股名称和“买入/卖出/建仓/止损/目标价”等交易动作词。
+- 模型不可用或校验失败时，降级为本地模板，避免因为便宜模型不稳定影响主研报发送。
+
+---
+
+## 4) RAG 防雷机制
 
 RAG 作用不是“替代模型”，而是给模型补实时外部证据。
 
@@ -63,7 +75,7 @@ RAG 作用不是“替代模型”，而是给模型补实时外部证据。
 
 ---
 
-## 4) 角色边界
+## 5) 角色边界
 
 - LLM：负责语义研判与文本决策建议
 - OMS：负责资金与风险约束下的可执行动作
@@ -72,7 +84,7 @@ RAG 作用不是“替代模型”，而是给模型补实时外部证据。
 
 ---
 
-## 5) 工程建议
+## 6) 工程建议
 
 - 任何模型升级前，先固定一批 snapshot 做回放对比
 - 报告模板改动要和策略版本一起记录，避免结果不可比

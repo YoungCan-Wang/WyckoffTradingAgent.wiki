@@ -29,7 +29,7 @@
   - 入口：`web/apps/web/src/lib/chat-agent.ts`
   - 运行时：Vercel AI SDK `generateText`（`maxSteps=10`）
   - 边缘代理：CF Pages Functions（`web/functions/api/llm-proxy/`）
-- **Streamlit / ADK 栈** — 仅保留数据导出
+- **Streamlit / ADK 栈** — 维护模式，保留历史入口与单股/导出等能力
   - 入口：`streamlit_app.py`
   - 运行时：Google ADK `LlmAgent` + `Runner`
 - **Terminal / TUI / 自定义 loop 栈** — 完整能力

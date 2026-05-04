@@ -1,6 +1,6 @@
 # 03. 核心架构与业务管线 (System Architecture)
 
-本文描述当前生产管线的真实执行路径（与代码一致口径）。
+本文描述生产管线的业务理解。当前架构、Actions、表结构与缓存窗口的事实口径，以主仓库 [`docs/ARCHITECTURE.md`](https://github.com/YoungCan-Wang/Wyckoff-Analysis/blob/main/docs/ARCHITECTURE.md) 为准。
 
 ---
 
@@ -8,7 +8,7 @@
 
 系统由两个核心定时任务驱动：
 - `Wyckoff Funnel`：北京时间 **周日到周四 18:25**（UTC `25 10 * * 0-4`）
-- `Premarket Risk`：北京时间 **周一到周五 08:28**（UTC `28 0 * * 1-5`）
+- `Premarket Risk`：北京时间 **周一到周五 08:20**（UTC `20 0 * * 1-5`）
 
 说明：GitHub Actions 运行在临时容器中，配置来自 **GitHub Secrets**，不是运行时读取本地 `.env` 文件。
 
@@ -46,6 +46,7 @@ Step3 输入为 Step2 候选，不直接喂原始长表，而是构造结构化�
 能力边界：
 - 将全量候选标的合并，通过高密度结构化特征切片一次性投喂给大模型
 - 要求输出清晰的 **三阵营** 决策（逻辑破产 / 储备营地 / 处于起跳板），明确 T+1 操作建议
+- 主研报之外可单独生成 **合规版市场观察简报**：只使用市场水温、风格分布、行业聚集、RAG 剔除数量等脱敏统计，不输出个股代码、名称或交易动作词
 - 不直接拥有账户执行权
 
 RAG 防雷会在模型前后参与，命中负面事件可一票否决候选。
@@ -70,6 +71,8 @@ Step4 才是账户层决策出口：
 
 这使得“网络波动问题”和“策略参数效果”可以被拆开分析。
 
+研究侧另有 `Wyckoff Strategy Shadow` workflow，在主漏斗之后运行 V1/V2 结构策略对比，输出 Markdown/JSON artifact，并在报告中记录 K 线质量统计和威科夫事件标签。其本地产物目录 `data/strategy_shadow/` 属于运行中间态，不进入主仓库版本控制。
+
 ---
 
 ## 7) 交互式 Agent Runtime
@@ -81,7 +84,7 @@ Step4 才是账户层决策出口：
   - Agent：`web/apps/web/src/lib/chat-agent.ts`（Vercel AI SDK `generateText` + 10 个工具）
   - 边缘代理：`web/functions/api/llm-proxy/[[path]].ts`（CF Pages Functions）
   - 运行时：Vercel AI SDK，`maxSteps=10` 多轮工具调用
-- **Streamlit 路径** — 仅保留数据导出功能
+- **Streamlit 路径** — 维护模式，保留历史入口与单股/导出等能力
   - 入口：`streamlit_app.py`
   - Agent：`agents/wyckoff_chat_agent.py`
   - 运行时：Google ADK `LlmAgent` + `Runner`

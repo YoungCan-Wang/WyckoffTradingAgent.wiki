@@ -1,6 +1,6 @@
-# 05. 回测方法学（当前实现）
+# 05. 回测方法学
 
-本文只描述当前仓库中 `scripts/backtest_runner.py` 的真实实现口径。
+本文解释回测方法和可比性。当前默认值与定时网格以主仓库 `scripts/backtest_runner.py`、`.github/workflows/backtest_grid.yml` 为准。
 
 ---
 
@@ -22,7 +22,7 @@
 - `--top-n`：每日最多纳入样本的股票数
 - `--sample-size`：股票池采样数量（0 表示全量）
 - `--snapshot-dir`：快照目录
-- `--regime-filter`：启用大盘水温仓位控制（v2.1 新增）
+- `--regime-filter`：启用大盘水温仓位控制（研究参数，是否启用以具体命令为准）
 
 离场相关：
 - `--exit-mode close_only|sltp`
@@ -30,12 +30,10 @@
 - `--take-profit`（如 `18`，设 `0` 表示不止盈）
 - `--sltp-priority stop_first|take_first`
 
-当前默认值（2026-04，Grid 搜索）：
-- `--hold-days [5,6,7,8]`
-- `--exit-mode sltp`
-- `--stop-loss [-6,-7,-8,-9]`
-- `--take-profit 0`
-- `--regime-filter`（启用水温仓控）
+当前参考口径：
+- `scripts/backtest_runner.py` 默认 `--hold-days 30`
+- `backtest_grid.yml` 定时矩阵为 `hold_days=[5,10,15] × stop_loss=[-6,-7,-8] × take_profit=[0,18]`
+- `scripts/param_sensitivity.py` 研究矩阵默认 `hold_days=[15,30,45,60]`
 
 ---
 
@@ -112,29 +110,28 @@
 | 阶段 | Job | Runner 数 | 网络调用 |
 |------|-----|-----------|---------|
 | Phase 1 | `fetch` | 1 个 | tushare 拉取全量 → 导出 `hist_full.csv.gz` + `benchmark_main.csv` 为 artifact |
-| Phase 2 | `grid`（needs: fetch） | 16 个并行 | 零网络请求 — 从 artifact 读快照 |
-| Phase 3 | `notify`（needs: grid） | 1 个 | 汇总 16 格结果 → 飞书 webhook 通知 |
+| Phase 2 | `grid`（needs: fetch） | 18 个并行格 | 零网络请求 — 从 artifact 读快照 |
+| Phase 3 | `notify`（needs: grid） | 1 个 | 汇总 18 格结果 → 飞书 webhook 通知 |
 
-这样只有 1 个 IP 在 Phase 1 访问 tushare，16 个并行回测 job 各自读本地快照，互不干扰。
+这样只有 1 个 IP 在 Phase 1 访问 tushare，并行回测 job 各自读本地快照，互不干扰。
 
 ---
 
 ## 9) 命令示例
 
 ```bash
-# 当前口径（2026-04：sltp + regime-filter）
+# 示例：sltp 口径
 python -m scripts.backtest_runner \
   --start 2025-10-01 --end 2026-04-03 \
-  --hold-days 7 --top-n 3 --board all --sample-size 0 \
+  --hold-days 30 --top-n 3 --board all --sample-size 0 \
   --snapshot-dir data/funnel_snapshots/full_fetch_20260403 \
   --exit-mode sltp --stop-loss -7 --take-profit 0 --sltp-priority stop_first \
-  --regime-filter \
   --output-dir analysis/backtest_current
 
 # 历史对照口径（close_only，无水温控制）
 python -m scripts.backtest_runner \
   --start 2025-10-01 --end 2026-04-03 \
-  --hold-days 7 --top-n 3 --board all --sample-size 0 \
+  --hold-days 30 --top-n 3 --board all --sample-size 0 \
   --snapshot-dir data/funnel_snapshots/full_fetch_20260403 \
   --exit-mode close_only --output-dir analysis/backtest_close_only
 ```

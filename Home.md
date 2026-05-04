@@ -2,10 +2,20 @@
 
 欢迎来到 **Wyckoff-Analysis** 官方知识库。
 
+本 Wiki 是“解释层”和“研究层”，不再承担当前线上参数、表结构、cron 时间的唯一事实来源。
+
+如果你要查当前系统怎么跑，请优先看主仓库项目文档：
+
+| 问题 | 权威入口 |
+|------|----------|
+| 怎么使用、部署、配置 | [`README.md`](https://github.com/YoungCan-Wang/Wyckoff-Analysis/blob/main/README.md) |
+| 当前架构、Actions、数据表、缓存口径 | [`docs/ARCHITECTURE.md`](https://github.com/YoungCan-Wang/Wyckoff-Analysis/blob/main/docs/ARCHITECTURE.md) |
+| 漏斗、AI 研报、OMS、回测逻辑 | [`README_STRATEGY.md`](https://github.com/YoungCan-Wang/Wyckoff-Analysis/blob/main/README_STRATEGY.md) |
+
 本 Wiki 聚焦三件事：
-- 策略逻辑：Wyckoff Funnel + 宏观水温 + OMS 风控
-- 工程实现：GitHub Actions 调度、LLM 与 RAG 集成、数据快照回放
-- 回测方法：当前可复现口径、已知偏差、参数对比方法
+- 方法论：威科夫、板块轮动、大盘水温、AI Tape Reading。
+- 研究笔记：回测可比性、参数变更影响、策略阶段演进。
+- 运维经验：GitHub Actions 排障、LLM/RAG 使用边界、数据快照回放。
 
 ---
 
@@ -25,18 +35,18 @@
 - [08. Python 工程实践与项目设计](08_Tech_Python_Engineering.md)
 
 ### 🧪 回测与研究篇
-- [05. 回测方法学（当前实现）](05_Backtest_Methodology.md)
+- [05. 回测方法学](05_Backtest_Methodology.md)
 - [07. 策略变更记录与可比性](07_Strategy_Change_Log.md)
 
 ---
 
-## 当前默认回测口径（2026-04）
-- `hold_days=[5,6,7,8]`（Grid 搜索）
-- `exit_mode=sltp`
-- `stop_loss=[-6,-7,-8,-9]`（Grid 搜索）
-- `take_profit=0`（不设止盈）
-- `regime_filter=True`（大盘水温仓位控制）
-- summary 强制输出：`最大回撤 / VaR95 / CVaR95 / 最长连亏`
+## 当前回测口径去哪里看
+
+回测参数变化很快，不在 Wiki 首页写死。当前口径请看：
+
+- 主解释：[`README_STRATEGY.md`](https://github.com/YoungCan-Wang/Wyckoff-Analysis/blob/main/README_STRATEGY.md)
+- 实际定时网格：[`backtest_grid.yml`](https://github.com/YoungCan-Wang/Wyckoff-Analysis/blob/main/.github/workflows/backtest_grid.yml)
+- 回测实现：[`scripts/backtest_runner.py`](https://github.com/YoungCan-Wang/Wyckoff-Analysis/blob/main/scripts/backtest_runner.py)
 
 ---
 
