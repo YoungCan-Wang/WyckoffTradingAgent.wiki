@@ -1,104 +1,123 @@
-# 03. 核心架构与业务管线 (System Architecture)
+# 系统架构总览
 
-本文描述生产管线的业务理解。当前架构、Actions、表结构与缓存窗口的事实口径，以主仓库 [`docs/ARCHITECTURE.md`](https://github.com/YoungCan-Wang/Wyckoff-Analysis/blob/main/docs/ARCHITECTURE.md) 为准。
-
----
-
-## 1) 全局调度：GitHub Actions
-
-系统由两个核心定时任务驱动：
-- `Wyckoff Funnel`：北京时间 **周日到周四 18:25**（UTC `25 10 * * 0-4`）
-- `Premarket Risk`：北京时间 **周一到周五 08:20**（UTC `20 0 * * 1-5`）
-
-说明：GitHub Actions 运行在临时容器中，配置来自 **GitHub Secrets**，不是运行时读取本地 `.env` 文件。
+WyckoffAgent 有两种运行模式：**定时管线**（自动跑，无人值守）和 **交互 Agent**（用户对话触发）。
 
 ---
 
-## 2) 主流水线：`daily_job.py`
+## 1. 定时管线（GitHub Actions）
 
-`daily_job.py` 串联三段：
-1. **Step2 - `wyckoff_funnel.py`**：全市场筛选 + 飞书候选推送
-2. **Step3 - `step3_batch_report.py`**：候选股批量 AI 研报 + RAG 防雷
-3. **Step4 - `step4_rebalancer.py`**：私人账户 OMS 决断 + Telegram 私密推送
+每天自动执行的批处理流水线，由 `scripts/daily_job.py` 串联：
 
-其中：
-- Step2 失败会使任务失败（阻断）
-- Step3/Step4 可降级（按当前实现，不一定阻断整条流水线）
+```
+Step2（全市场筛选）→ Step2.5（信号确认）→ Step3（AI 研报）→ Step4（持仓决断）
+```
 
----
+### Step2：Wyckoff 漏斗
 
-## 3) Step2：Wyckoff Funnel 计算引擎
+- 入口：`core/funnel_pipeline.py`
+- 核心引擎：`core/wyckoff_engine.py`（纯计算，不做网络请求）
+- 五层筛选：L1 基础过滤 → L2 六通道强弱 → L3 板块共振 → L4 威科夫触发 → L5 退出信号
+- 结果推送飞书
 
-`core/wyckoff_engine.py` 是纯计算核心，按四层筛选：
-- Layer1：流动性与基础质量过滤（主板/创业板、ST、市值、成交额）
-- Layer2：六大独立通道强弱过滤（主升浪、点火破局、潜伏、吸筹、地量蓄势、暗中护盘）
-- Layer3：行业特征打标（弱过滤，仅计算 Top 行业但不强行剔除标的）
-- Layer4：威科夫触发器检测（SOS / Spring / LPS / EVR 等量价博弈痕迹）
+### Step2.5：信号确认
 
-补充：生产脚本在 Step2 外层还做宏观水温/广度分析与参数动态调节。
+- L4 触发信号需经 1-3 天价格确认后才进入操作池
+- 防止"假信号"直接触发买入
 
----
+### Step3：AI 批量研报
 
-## 4) Step3：LLM 批量研报
+- 入口：`core/batch_report.py`（daily_job 调用）/ `scripts/step3_batch_report.py`（独立运行）
+- 将候选股的结构化特征切片喂给大模型
+- 输出三阵营分类：逻辑破产 / 储备营地 / 起跳板
+- RAG 防雷：命中负面新闻可一票否决
 
-Step3 输入为 Step2 候选，不直接喂原始长表，而是构造结构化特征切片给模型。
+### Step4：持仓决断
 
-能力边界：
-- 将全量候选标的合并，通过高密度结构化特征切片一次性投喂给大模型
-- 要求输出清晰的 **三阵营** 决策（逻辑破产 / 储备营地 / 处于起跳板），明确 T+1 操作建议
-- 主研报之外可单独生成 **合规版市场观察简报**：只使用市场水温、风格分布、行业聚集、RAG 剔除数量等脱敏统计，不输出个股代码、名称或交易动作词
-- 不直接拥有账户执行权
+- 入口：`core/strategy.py`（daily_job 调用）/ `scripts/step4_rebalancer.py`（独立运行）
+- 读取账户状态
+- 综合研报 + 持仓 + 风控，输出 EXIT/TRIM/HOLD/PROBE/ATTACK 指令
+- 推送到 Telegram
 
-RAG 防雷会在模型前后参与，命中负面事件可一票否决候选。
+### 其他定时任务
 
----
-
-## 5) Step4：OMS 风控执行层
-
-Step4 才是账户层决策出口：
-- **实时状态签名 (State Signature)**：智能计算账户持仓状态签名，实现盘中调仓自动识别、新订单计算并作废同日失效订单
-- 读取账户状态（Supabase/环境变量兜底）
-- 统一预算、仓位、止损与规则约束
-- 在风险状态下可强制拦截买入类动作
-
-重要：`Premarket Risk` 任务主要负责盘前预警，不是通过“抛全局异常”直接中断主流水线。
+| 任务 | 功能 |
+|------|------|
+| 盘前风控 | A50 + VIX 监测，四档预警 |
+| 尾盘策略 | 规则打分 + LLM 复判，筛选尾盘买入 |
+| 推荐跟踪重定价 | 同步收盘价，计算累计收益 |
+| 回测网格 | 18 组参数并行回测 |
+| 策略影子对照 | V1/V2 结构策略对比 |
 
 ---
 
-## 6) 数据可复现性
+## 2. 交互 Agent（三条栈）
 
-系统支持将全量取数落盘为 `data/funnel_snapshots` 快照目录，用于离线回放与回测。
+用户通过自然语言与系统对话，Agent 自主决定调用哪些工具。
 
-这使得“网络波动问题”和“策略参数效果”可以被拆开分析。
+### CLI / TUI 栈（功能最全）
 
-研究侧另有 `Wyckoff Strategy Shadow` workflow，在主漏斗之后运行 V1/V2 结构策略对比，输出 Markdown/JSON artifact，并在报告中记录 K 线质量统计和威科夫事件标签。其本地产物目录 `data/strategy_shadow/` 属于运行中间态，不进入主仓库版本控制。
+- 入口：`cli/__main__.py`
+- UI：`cli/tui.py`（全屏终端界面）
+- Agent Loop：`cli/agent.py`
+- Provider：`cli/providers/`（OpenAI-compatible，支持多模型切换和 fallback）
+- 工具：10 个金融工具 + 4 个通用工具（执行命令、读写文件、抓取网页）
+- 特有能力：后台任务、Agent 记忆、上下文压缩、Skills 扩展
+
+### React Web 栈（主力 Web 端）
+
+- 前端：`web/apps/web/`
+- Agent：`web/apps/web/src/lib/chat-agent.ts`
+- 运行时：Vercel AI SDK `generateText`（`maxSteps=10` 多轮工具调用）
+- 边缘代理：Cloudflare Pages Functions
+- 工具：10 个金融工具（不含命令执行等本地工具）
+
+### Streamlit 栈（维护模式）
+
+- 入口：`streamlit_app.py`
+- 运行时：Google ADK
+- 保留历史入口和单股分析、数据导出能力
+- 不再迭代新功能
+
+### 三栈共用的工具
+
+定义在 `agents/chat_tools.py`，导出 10 个金融工具：
+
+| 工具 | 能力 |
+|------|------|
+| `search_stock_by_name` | 模糊搜索股票 |
+| `analyze_stock` | 单股诊断 / 行情查询 |
+| `portfolio` | 查看持仓 / 批量健康扫描 |
+| `update_portfolio` | 增删改持仓 |
+| `get_market_overview` | 大盘水温 |
+| `screen_stocks` | 五层漏斗筛选 |
+| `generate_ai_report` | AI 研报 |
+| `generate_strategy_decision` | 持仓决策 |
+| `query_history` | 查历史推荐/信号/尾盘记录 |
+| `run_backtest` | 回测 |
+
+CLI 栈额外提供：`exec_command`、`read_file`、`write_file`、`web_fetch`。
 
 ---
 
-## 7) 交互式 Agent Runtime
+## 3. 数据流
 
-当前项目不是只有定时任务流水线，还同时维护三条交互式 Agent 运行时：
+```
+行情数据源 → Supabase 缓存 → 引擎计算 → 结果存储 → 推送通知
+            ↗ tickflow → tushare → akshare → baostock → efinance（自动降级）
+```
 
-- **React Web (CF Pages) 路径** — 主力 Web 端
-  - 入口：`web/apps/web/`
-  - Agent：`web/apps/web/src/lib/chat-agent.ts`（Vercel AI SDK `generateText` + 10 个工具）
-  - 边缘代理：`web/functions/api/llm-proxy/[[path]].ts`（CF Pages Functions）
-  - 运行时：Vercel AI SDK，`maxSteps=10` 多轮工具调用
-- **Streamlit 路径** — 维护模式，保留历史入口与单股/导出等能力
-  - 入口：`streamlit_app.py`
-  - Agent：`agents/wyckoff_chat_agent.py`
-  - 运行时：Google ADK `LlmAgent` + `Runner`
-- **Terminal / Textual TUI 路径** — 完整能力
-  - 入口：`cli/__main__.py`
-  - UI：`cli/tui.py`
-  - Loop：`cli/agent.py`
-  - Provider：`cli/providers/*`
+- 优先读 Supabase 缓存
+- 缺口只补拉缺失日期
+- 补拉后回写缓存
+- 行情缓存保留约 320 个交易日窗口
 
-三条路径复用同一批核心业务工具（主要来自 `agents/chat_tools.py`），但运行时实现不同：
+---
 
-- React Web 侧重点是 CF Pages 边缘部署、模型快速切换、DeepSeek R1 兼容
-- Streamlit 框架仅支撑了 MVP 阶段，已不再迭代新功能
-- TUI 侧重点是本地终端体验、provider fallback、后台任务、Agent 记忆、上下文压缩
+## 4. 关键设计原则
 
-补充说明：
-- Terminal 栈的 loop guard 和回归 harness，见 [10. Agent Loop 与 Harness 设计](10_Tech_Agent_Loop_and_Harness.md)
+| 原则 | 体现 |
+|------|------|
+| 计算与 IO 分离 | `wyckoff_engine.py` 不做任何网络请求，只接受 DataFrame |
+| 容错降级 | 数据源链式降级、RAG 失败不阻断主流程、合规简报降级为模板 |
+| 快照可复现 | 行情落盘为 snapshot，回测全程离线回放 |
+| Loop 约束模型 | 即使模型不调用工具，loop guard 也会强制纠偏（详见第 10 篇） |

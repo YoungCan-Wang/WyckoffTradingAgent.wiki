@@ -1,62 +1,54 @@
-# Welcome to Wyckoff-Analysis Wiki
+# WyckoffAgent Wiki
 
-欢迎来到 **Wyckoff-Analysis** 官方知识库。
+欢迎来到 WyckoffAgent 知识库。
 
-本 Wiki 是“解释层”和“研究层”，不再承担当前线上参数、表结构、cron 时间的唯一事实来源。
+本 Wiki 是项目的**方法论解释层**——帮助你理解系统为什么这样设计、背后的交易逻辑是什么。
 
-如果你要查当前系统怎么跑，请优先看主仓库项目文档：
+如果你要查"怎么安装""怎么配置""接口长什么样"，请看主仓库文档：
 
-| 问题 | 权威入口 |
+| 问题 | 去哪里看 |
 |------|----------|
-| 怎么使用、部署、配置 | [`README.md`](https://github.com/YoungCan-Wang/Wyckoff-Analysis/blob/main/README.md) |
-| 当前架构、Actions、数据表、缓存口径 | [`docs/ARCHITECTURE.md`](https://github.com/YoungCan-Wang/Wyckoff-Analysis/blob/main/docs/ARCHITECTURE.md) |
-| 漏斗、AI 研报、OMS、回测逻辑 | [`README_STRATEGY.md`](https://github.com/YoungCan-Wang/Wyckoff-Analysis/blob/main/README_STRATEGY.md) |
-
-本 Wiki 聚焦三件事：
-- 方法论：威科夫、板块轮动、大盘水温、AI Tape Reading。
-- 研究笔记：回测可比性、参数变更影响、策略阶段演进。
-- 运维经验：GitHub Actions 排障、LLM/RAG 使用边界、数据快照回放。
+| 安装、使用、配置 | [README.md](https://github.com/YoungCan-Wang/Wyckoff-Analysis/blob/main/README.md) |
+| 架构、定时任务、数据表 | [docs/ARCHITECTURE.md](https://github.com/YoungCan-Wang/Wyckoff-Analysis/blob/main/docs/ARCHITECTURE.md) |
+| 漏斗策略、AI 研报、回测 | [README_STRATEGY.md](https://github.com/YoungCan-Wang/Wyckoff-Analysis/blob/main/README_STRATEGY.md) |
+| 术语速查 | [GLOSSARY.md](https://github.com/YoungCan-Wang/Wyckoff-Analysis/blob/main/GLOSSARY.md) |
 
 ---
 
-## 📘 导航
+## 目录
 
-### 🌟 金融交易篇
-- [01. 威科夫理论：探寻主力的足迹](01_Finance_Wyckoff_Method.md)
-- [02. 量化选股因子：截面强弱与防守带](02_Finance_Quantitative_Metrics.md)
-- [09. 板块轮动与大盘水温：A 股适配策略](09_Finance_Sector_Rotation_Regime.md) *(v2.1 新增)*
-- **完整术语速查** → 主仓库 [`GLOSSARY.md`](https://github.com/YoungCan-Wang/Wyckoff-Analysis/blob/main/GLOSSARY.md)
+### 交易方法论
 
-### 💻 技术实现篇
-- [03. 核心架构与业务管线](03_Tech_Architecture.md)
-- [04. AI 与 RAG 集成](04_Tech_LLM_RAG_Integration.md)
-- [10. Agent Loop 与 Harness 设计](10_Tech_Agent_Loop_and_Harness.md) *(2026-04 新增)*
-- [06. GitHub Actions 运维手册](06_Actions_Operations.md)
-- [08. Python 工程实践与项目设计](08_Tech_Python_Engineering.md)
+1. [威科夫理论入门](01_Finance_Wyckoff_Method.md) — Spring、LPS、SOS、EVR 是什么，系统怎么用代码识别它们
+2. [量化选股指标](02_Finance_Quantitative_Metrics.md) — RS、RPS、ATR、乖离率等指标的含义和在系统中的用法
+3. [板块轮动与大盘水温](09_Finance_Sector_Rotation_Regime.md) — A 股板块一日游的实证数据，以及系统如何据此控仓
 
-### 🧪 回测与研究篇
-- [05. 回测方法学](05_Backtest_Methodology.md)
-- [07. 策略变更记录与可比性](07_Strategy_Change_Log.md)
+### 技术实现
 
----
+4. [系统架构总览](03_Tech_Architecture.md) — 定时管线 + 三条 Agent 交互栈的全局视图
+5. [AI 集成策略](04_Tech_LLM_RAG_Integration.md) — 为什么不直接喂 K 线给大模型，以及 RAG 防雷机制
+6. [Agent Loop 设计](10_Tech_Agent_Loop_and_Harness.md) — CLI Agent 的执行闭环、loop guard 和回归测试
+7. [**Agent 设计专题**](11_Tech_Agent_Design.md) — 流式输出、工具注册、上下文压缩、记忆系统、React Loop、Provider 抽象、后台任务、Skills
+8. [GitHub Actions 运维](06_Actions_Operations.md) — 定时任务排障指南
+9. [Python 工程实践](08_Tech_Python_Engineering.md) — 类型注解、IO/计算分离、向量化等设计原则
 
-## 当前回测口径去哪里看
+### 回测与研究
 
-回测参数变化很快，不在 Wiki 首页写死。当前口径请看：
-
-- 主解释：[`README_STRATEGY.md`](https://github.com/YoungCan-Wang/Wyckoff-Analysis/blob/main/README_STRATEGY.md)
-- 实际定时网格：[`backtest_grid.yml`](https://github.com/YoungCan-Wang/Wyckoff-Analysis/blob/main/.github/workflows/backtest_grid.yml)
-- 回测实现：[`scripts/backtest_runner.py`](https://github.com/YoungCan-Wang/Wyckoff-Analysis/blob/main/scripts/backtest_runner.py)
-
----
-
-## 项目设计哲学
-1. **先选环境，再选个股**：优先排除系统性风险，再讨论个股机会。
-2. **AI 只做参谋，OMS 执行风控**：模型建议不直接下单，执行权在风控引擎。
-3. **快照隔离计算与网络取数**：支持离线重放与参数回测，提升可复现性。
+9. [回测方法学](05_Backtest_Methodology.md) — 回测参数、两种离场口径、已知偏差
+10. [策略变更记录](07_Strategy_Change_Log.md) — 不同版本的结果为什么不能直接对比
 
 ---
 
 ## 阅读建议
-- 新同学：按 `03 -> 04 -> 05` 阅读，先看系统全貌，再看 AI，再看回测口径。
-- 做策略迭代：先看 `07` 再做回测，避免跨版本横向比较失真。
+
+- **新人**：先读 01（威科夫基础）→ 03（系统全貌）→ 05（回测怎么跑）
+- **开发者**：03 → 10（Agent Loop）→ 06（Actions 运维）
+- **做策略研究**：先读 07（可比性规则），再跑回测
+
+---
+
+## 设计哲学
+
+1. **先看环境，再看个股** — 大盘水温决定仓位，选股好不如市场对
+2. **AI 只做参谋，风控引擎执行** — 模型建议不直接下单，执行权在规则
+3. **计算和网络完全分离** — 核心引擎只接收 DataFrame，支持离线回放
