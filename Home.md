@@ -34,8 +34,8 @@
 
 ### 回测与研究
 
-9. [回测方法学](05_Backtest_Methodology.md) — 回测参数、两种离场口径、已知偏差
-10. [策略变更记录](07_Strategy_Change_Log.md) — 不同版本的结果为什么不能直接对比
+10. [回测方法学](05_Backtest_Methodology.md) — 回测参数、两种离场口径、已知偏差
+11. [策略变更记录](07_Strategy_Change_Log.md) — 不同版本的结果为什么不能直接对比
 
 ---
 
