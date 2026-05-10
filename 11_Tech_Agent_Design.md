@@ -329,6 +329,39 @@ class LLMProvider(ABC):
 
 TUI 会显示黄色 ⚡ 提示告知用户发生了 fallback。
 
+### 模型特殊适配（Web 端）
+
+Web 端所有 Provider 统一走 `@ai-sdk/openai` + 自定义 `reasoningFetch`，但有两处针对特定模型的兼容适配：
+
+#### A. OpenAI GPT-5.5 — Strict Mode Schema
+
+OpenAI 的 structured outputs（`strict: true`）对 tool schema 有额外约束：
+- 不允许 `.optional()` — 必须用 `.nullable()` 声明可为空的字段
+- 所有字段必须显式存在于 schema 中，不能缺省
+
+适配方式：tool parameters 中 `.optional()` → `.nullable()`，`.optional().default(N)` 改为直接 `.number().describe('通常N')`。
+
+位置：`web/apps/web/src/lib/chat-agent.ts` → `buildTools()` 中所有 tool 的 `parameters`。
+
+#### B. DeepSeek V4 — reasoning_content 流式回传
+
+DeepSeek V4 开启 thinking mode 后，要求**每条 assistant 消息**都必须携带 `reasoning_content` 字段回传，否则后续请求报错。
+
+问题：AI SDK 的 `@ai-sdk/openai` 不解析 DeepSeek 的 `delta.reasoning_content`，且流式响应无法用 `.json()` 提取。
+
+适配方式：模块级 `reasoningFetch` 拦截 SSE 流，通过 `TransformStream` 透明解析每个 chunk 中的 `delta.reasoning_content`，累积后存入 `reasoningCache`。下次请求时自动注入到对应 assistant 消息体中。
+
+```
+请求 → 注入缓存的 reasoning_content 到 body.messages
+     → fetch → SSE 流
+     → TransformStream（透传 + 解析 reasoning_content）
+     → flush() 时推入 reasoningCache
+```
+
+Cache 为模块级变量（跨轮次共享），"新对话" 时调用 `resetReasoningCache()` 清空。
+
+位置：`web/apps/web/src/lib/chat-agent.ts` → `reasoningFetch` + `reasoningCache`。
+
 ---
 
 ## 7. 后台任务
