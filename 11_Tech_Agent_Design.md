@@ -41,6 +41,7 @@ Provider 的 `chat_stream()` 是一个 Python Generator，逐 chunk yield。`Age
 | `tool_start` | 工具开始执行 | 显示旋转动画 |
 | `tool_result` | 工具完成 | 显示 ✓ 工具名 耗时 |
 | `tool_error` | 工具失败 | 显示 ✗ 工具名 错误信息 |
+| `model_start` | 多轮工具调用间的新一轮模型推理开始 | 重新启动 spinner（"思考中"） |
 | `compaction` | 上下文被压缩 | 显示 📦 上下文已压缩 |
 | `retry` | Loop Guard 触发重试 | 显示 ⚠ 警告 |
 | `usage` | Token 用量 | 更新底部统计 |
@@ -494,6 +495,120 @@ description: DCF 估值分析
 
 ---
 
+## 11. 流式超时与 TCP 半开连接
+
+### 问题
+
+在长时间对话中，流式连接可能因为网络中断、供应商侧异常等原因进入 **TCP 半开状态**（half-open）：本地 socket 仍处于 ESTABLISHED 状态，但对端已不再发送数据。此时 `for chunk in stream` 会永久阻塞，CLI 表现为"卡死"——无 spinner、无超时、无报错。
+
+传统的 `socket.settimeout()` 对 HTTPS 流式响应无效（SSL 层在内核缓冲后已完成读操作）。`ThreadPoolExecutor` 方案会在 `pool.shutdown(wait=True)` 时死锁——因为僵死线程永远不会完成。
+
+### 解决方案：Daemon Thread + Queue
+
+`cli/runtime.py` → `_iter_with_timeout(stream, timeout)`:
+
+```
+ ┌──────────────┐       ┌──────────────┐
+ │ daemon thread │ put → │   Queue      │ ← get(timeout=60s) ─── 主线程
+ │  _producer()  │       │              │
+ └──────────────┘       └──────────────┘
+         │                       │
+    永久阻塞时                超时时
+    随进程退出              raise TimeoutError
+```
+
+- **生产者线程**（daemon=True）：从流中读取 chunk 放入 Queue。流结束放入 SENTINEL，异常放入 (EXCEPTION, exc) 元组。
+- **主线程**：`q.get(timeout=60)` 等待 chunk。超过 60 秒无数据 → 抛出 `TimeoutError` → 上层捕获后重试。
+- **关键设计**：daemon 线程在半开连接中永久阻塞不会泄漏——进程退出时自动回收，无需 `join()`。
+
+### 超时时长选择
+
+60 秒是平衡点：
+- 模型思考（thinking）时两个 chunk 间隔通常 < 30s
+- 太短（5s）会在模型深度推理时误报超时
+- 太长（300s）用户等太久才能发现连接已断
+
+### 触发后行为
+
+超时后 `run_stream()` 会向 TUI 发送 `retry` 事件，用户看到"⚠ 模型响应超时"提示。AgentRuntime 会自动重试该轮（不丢失上下文），最多重试 2 次。
+
+---
+
+## 12. LLM 智能路由
+
+### 动机
+
+在 CLI Agent 中，大部分对话轮次是简单的闲聊或确认（"好的"、"继续"、"什么意思"），不需要调用最贵的模型。如果能自动识别复杂度并路由到合适的模型，可节省 50%+ 的 API 费用。
+
+### 架构
+
+`cli/model_router.py` → `RoutingProvider`:
+
+```
+用户消息 → classify_turn() → heavy / light
+                                  ↓
+              RoutingProvider._select(messages)
+                                  ↓
+              heavy_provider.chat_stream() 或 light_provider.chat_stream()
+```
+
+`RoutingProvider` 实现了 `LLMProvider` 接口，对 `AgentRuntime` 完全透明——运行时不知道底层在切换模型。
+
+### 分类规则（classify_turn）
+
+| 判定为 heavy | 条件 |
+|-------------|------|
+| 多工具结果待合成 | 最近消息中 tool_result 数量 ≥ 2 |
+| 含分析关键词 | 匹配正则：分析/诊断/策略/研报/决策/回测/漏斗/筛选/持仓/复盘/analyze/diagnose/... |
+| 长消息 | 用户消息 > 80 字符 |
+| 无消息 | 保守默认 |
+
+其余情况判定为 light。**默认保守**——宁可不降级，也不用小模型处理复杂任务。
+
+### 配置方式
+
+```bash
+wyckoff model light <model_id>     # 设置 light 模型
+wyckoff model list                 # 查看模型列表，💡 标记当前 light 模型
+```
+
+配置存储在 `~/.wyckoff/wyckoff.json` 的 `"light"` 字段。如果未配置 light 模型，`RoutingProvider` 不会创建——始终使用主模型。
+
+### TUI 展示
+
+状态栏通过 `RoutingProvider.tier_label` 属性显示当前轮次使用的模型和 tier 标记：
+- 🧠 heavy 模型名（复杂任务）
+- ⚡ light 模型名（简单任务）
+
+---
+
+## 13. exec_command 与 screen 进程退出
+
+### 问题
+
+当 Agent 通过 `exec_command` 工具执行 `screen`（Linux 终端复用器）命令时，`screen` 会立即 fork 出一个后台守护进程并返回 exit code 0。`subprocess.run()` 正确捕获到退出码，但有两个隐患：
+
+1. **无有用输出**：`screen` 的 stdout/stderr 为空——实际工作在分离的 pty 中进行
+2. **进程生命周期脱钩**：子进程已退出，但 screen session 仍在后台运行，Agent 无法追踪其状态
+
+### 表现
+
+模型执行 `exec_command("screen -dmS my_task ./long_script.sh")` → 工具返回 `{returncode: 0, stdout: "", stderr: ""}` → 模型以为命令已完成 → 实际上脚本仍在后台运行。
+
+### 解决策略
+
+对于这类"启动后分离"的命令，通过工具描述引导模型采用正确模式：
+
+- **优先使用后台工具**：将长时间运行的任务设计为 `background=True` 的专属工具（如 `screen_stocks`），由系统管理生命周期
+- **检查 session 状态**：如果必须用 screen，后续用 `exec_command("screen -ls")` 查看 session 是否还在
+- **输出重定向**：引导模型将输出写入文件（`screen -dmS x bash -c './script.sh > /tmp/out.log 2>&1'`），后续读取日志获取结果
+
+### 设计启示
+
+`exec_command` 的 `timeout` 参数（最大 120s）只能保护同步执行的命令。对于会 daemonize 的命令（screen、nohup、systemd-run 等），timeout 无法覆盖——命令在超时前就已"成功退出"。因此系统设计上应**尽量用专属后台工具替代通用命令执行**。
+
+---
+
 ## 设计原则总结
 
 | 原则 | 体现 |
@@ -504,4 +619,6 @@ description: DCF 估值分析
 | **记忆有衰减** | 30 天半衰期，偏好永不过期 |
 | **Provider 无关** | 切换模型不需要改任何业务代码 |
 | **危险需确认** | 改持仓、执行命令、写文件必须用户点头 |
+| **连接不信任** | 流式读取加超时，半开连接不会卡死进程 |
+| **成本感知** | 简单对话自动降级到便宜模型，复杂任务走强模型 |
 | **可追溯** | Scratchpad 记录完整决策链路 |
