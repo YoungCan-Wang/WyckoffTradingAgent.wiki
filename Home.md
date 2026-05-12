@@ -19,23 +19,24 @@
 
 ### 交易方法论
 
-1. [威科夫理论入门](01_Finance_Wyckoff_Method.md) — Spring、LPS、SOS、EVR 是什么，系统怎么用代码识别它们
-2. [量化选股指标](02_Finance_Quantitative_Metrics.md) — RS、RPS、ATR、乖离率等指标的含义和在系统中的用法
-3. [板块轮动与大盘水温](09_Finance_Sector_Rotation_Regime.md) — A 股板块一日游的实证数据，以及系统如何据此控仓
+1. [威科夫理论入门](01_Finance_Wyckoff_Method) — Spring、LPS、SOS、EVR 是什么，系统怎么用代码识别它们
+2. [量化选股指标](02_Finance_Quantitative_Metrics) — RS、RPS、ATR、乖离率等指标的含义和在系统中的用法
+3. [板块轮动与大盘水温](09_Finance_Sector_Rotation_Regime) — A 股板块一日游的实证数据，以及系统如何据此控仓
 
 ### 技术实现
 
-4. [系统架构总览](03_Tech_Architecture.md) — 定时管线 + 三条 Agent 交互栈的全局视图
-5. [AI 集成策略](04_Tech_LLM_RAG_Integration.md) — 为什么不直接喂 K 线给大模型，以及 RAG 防雷机制
-6. [Agent Loop 设计](10_Tech_Agent_Loop_and_Harness.md) — CLI Agent 的执行闭环、loop guard 和回归测试
-7. [**Agent 设计专题**](11_Tech_Agent_Design.md) — 流式输出、工具注册、上下文压缩、记忆系统、React Loop、Provider 抽象、后台任务、Skills、TCP 超时、LLM 智能路由
-8. [GitHub Actions 运维](06_Actions_Operations.md) — 定时任务排障指南
-9. [Python 工程实践](08_Tech_Python_Engineering.md) — 类型注解、IO/计算分离、向量化等设计原则
+4. [系统架构总览](03_Tech_Architecture) — 定时管线 + 三条 Agent 交互栈的全局视图
+5. [AI 集成策略](04_Tech_LLM_RAG_Integration) — 为什么不直接喂 K 线给大模型，以及 RAG 防雷机制
+6. [Agent Loop 设计](10_Tech_Agent_Loop_and_Harness) — CLI Agent 的执行闭环、loop guard 和回归测试
+7. [**Agent 设计专题**](11_Tech_Agent_Design) — 流式输出、工具注册、上下文压缩、记忆系统、React Loop、Provider 抽象、后台任务、Skills、TCP 超时、LLM 智能路由
+8. [GitHub Actions 运维](06_Actions_Operations) — 定时任务排障指南
+9. [Python 工程实践](08_Tech_Python_Engineering) — 类型注解、IO/计算分离、向量化等设计原则
 
 ### 回测与研究
 
-10. [回测方法学](05_Backtest_Methodology.md) — 回测参数、两种离场口径、已知偏差
-11. [策略变更记录](07_Strategy_Change_Log.md) — 不同版本的结果为什么不能直接对比
+10. [回测方法学](05_Backtest_Methodology) — 回测参数、两种离场口径、已知偏差
+11. [为什么回测要用单利](05b_Backtest_Simple_vs_Compound) — 单利 vs 复利口径选择、过拟合过滤、wbt 工具
+12. [策略变更记录](07_Strategy_Change_Log) — 不同版本的结果为什么不能直接对比
 
 ---
 
