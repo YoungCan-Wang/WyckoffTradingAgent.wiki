@@ -2,7 +2,7 @@
 
 本篇是定时任务排障指南——"任务为什么没跑"或"跑挂了怎么查"。
 
-当前 workflow 完整清单见 [docs/ARCHITECTURE.md](https://github.com/YoungCan-Wang/Wyckoff-Analysis/blob/main/docs/ARCHITECTURE.md)。
+当前 workflow 完整清单见 [docs/ARCHITECTURE.md](https://github.com/YoungCan-Wang/WyckoffTradingAgent/blob/main/docs/ARCHITECTURE.md)。
 
 ---
 
@@ -11,9 +11,10 @@
 | 任务 | 北京时间 | UTC cron | 主脚本 |
 |------|---------|----------|--------|
 | Wyckoff Funnel | 周日-周四 18:25 | `25 10 * * 0-4` | `scripts/daily_job.py` |
+| Wyckoff Funnel HK | 周一-周五 16:35 | `35 8 * * 1-5` | `scripts/market_funnel_job.py --market hk` |
+| Wyckoff Funnel US | 周二-周六 05:35 | `35 21 * * 1-5` | `scripts/market_funnel_job.py --market us` |
 | Premarket Risk | 周一-周五 08:20 | `20 0 * * 1-5` | `scripts/premarket_risk_job.py` |
 | Backtest Grid | 每月 1/15 04:00 | `0 20 1,15 * *` | `scripts/backtest_runner.py` |
-| Strategy Shadow | 周日-周四 18:55 | `55 10 * * 0-4` | `scripts/compare_wyckoff_strategies.py` |
 
 ---
 
@@ -25,7 +26,8 @@
 |--------|------|
 | `FEISHU_WEBHOOK_URL` | 飞书推送 |
 | `GEMINI_API_KEY` | AI 研报模型 |
-| `TUSHARE_TOKEN` | 行情数据 |
+| `TUSHARE_TOKEN` | A 股行情降级源 |
+| `TICKFLOW_API_KEY` | TickFlow A 股 / 港股 / 美股行情 |
 
 ### 可选
 
@@ -34,8 +36,7 @@
 | `SUPABASE_URL` / `SUPABASE_SERVICE_ROLE_KEY` / `SUPABASE_USER_ID` | 云端持仓同步 |
 | `TG_BOT_TOKEN` / `TG_CHAT_ID` | Telegram 推送 |
 | `TAVILY_API_KEY` / `SERPAPI_API_KEY` | RAG 防雷新闻检索 |
-| `OPENROUTER_API_KEY` | 合规简报低成本模型 |
-| `TICKFLOW_API_KEY` | TickFlow 实时行情 |
+| `OPENROUTER_API_KEY` | 兼容 OpenAI 协议的备用模型 |
 
 注意：Actions 通过 Secrets 注入环境变量，和本地 `.env` 文件无关。
 
@@ -53,7 +54,7 @@
 
 **现象**：运行时间比平时长很多
 
-**处理**：数据源有自动降级机制（tickflow → tushare → akshare → baostock），通常自愈。如果全部超时，检查网络或等待恢复。
+**处理**：A 股日线有自动降级机制（tickflow → tushare → akshare → baostock），通常自愈。港股 / 美股目前依赖 TickFlow，失败时优先检查 TickFlow key、套餐权限和请求频次。
 
 ### tushare IP 超限
 

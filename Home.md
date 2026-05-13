@@ -8,10 +8,10 @@
 
 | 问题 | 去哪里看 |
 |------|----------|
-| 安装、使用、配置 | [README.md](https://github.com/YoungCan-Wang/Wyckoff-Analysis/blob/main/README.md) |
-| 架构、定时任务、数据表 | [docs/ARCHITECTURE.md](https://github.com/YoungCan-Wang/Wyckoff-Analysis/blob/main/docs/ARCHITECTURE.md) |
-| 漏斗策略、AI 研报、回测 | [README_STRATEGY.md](https://github.com/YoungCan-Wang/Wyckoff-Analysis/blob/main/README_STRATEGY.md) |
-| 术语速查 | [GLOSSARY.md](https://github.com/YoungCan-Wang/Wyckoff-Analysis/blob/main/GLOSSARY.md) |
+| 安装、使用、配置 | [README.md](https://github.com/YoungCan-Wang/WyckoffTradingAgent/blob/main/README.md) |
+| 架构、定时任务、数据表 | [docs/ARCHITECTURE.md](https://github.com/YoungCan-Wang/WyckoffTradingAgent/blob/main/docs/ARCHITECTURE.md) |
+| 漏斗策略、AI 研报、回测 | [README_STRATEGY.md](https://github.com/YoungCan-Wang/WyckoffTradingAgent/blob/main/README_STRATEGY.md) |
+| 术语速查 | [GLOSSARY.md](https://github.com/YoungCan-Wang/WyckoffTradingAgent/blob/main/GLOSSARY.md) |
 
 ---
 

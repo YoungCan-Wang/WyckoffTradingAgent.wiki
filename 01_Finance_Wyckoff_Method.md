@@ -76,4 +76,4 @@ WyckoffAgent 的第四层筛选（L4）就是把威科夫理论翻译成代码�
 | 多头排列 | 短期均线在长期均线上方，说明趋势向上 |
 | 均值回归 | 股价偏离均线太远后，有回到均线附近的倾向 |
 
-> 完整术语表见主仓库 [GLOSSARY.md](https://github.com/YoungCan-Wang/Wyckoff-Analysis/blob/main/GLOSSARY.md)
+> 完整术语表见主仓库 [GLOSSARY.md](https://github.com/YoungCan-Wang/WyckoffTradingAgent/blob/main/GLOSSARY.md)

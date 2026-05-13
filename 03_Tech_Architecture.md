@@ -46,11 +46,11 @@ Step2（全市场筛选）→ Step2.5（信号确认）→ Step3（AI 研报）�
 | 尾盘策略 | 规则打分 + LLM 复判，筛选尾盘买入 |
 | 形态复盘重定价 | 同步收盘价，计算累计收益 |
 | 回测网格 | 18 组参数并行回测 |
-| 策略影子对照 | V1/V2 结构策略对比 |
+| 港股 / 美股漏斗 | 独立 universe + TickFlow 批量日线扫描 |
 
 ---
 
-## 2. 交互 Agent（三条栈）
+## 2. 交互 Agent（三条栈 + 维护入口）
 
 用户通过自然语言与系统对话，Agent 自主决定调用哪些工具。
 
@@ -71,11 +71,11 @@ Step2（全市场筛选）→ Step2.5（信号确认）→ Step3（AI 研报）�
 - 边缘代理：Cloudflare Pages Functions
 - 工具：10 个金融工具（不含命令执行等本地工具）
 
-### Streamlit 栈（维护模式）
+### Streamlit 维护入口
 
 - 入口：`streamlit_app.py`
 - 运行时：Google ADK
-- 保留历史入口和单股分析、数据导出能力
+- 保留历史入口、单股分析和数据导出能力
 - 不再迭代新功能
 
 ### 三栈共用的工具
@@ -103,13 +103,15 @@ CLI 栈额外提供：`exec_command`、`read_file`、`write_file`、`web_fetch`�
 
 ```
 行情数据源 → Supabase 缓存 → 引擎计算 → 结果存储 → 推送通知
-            ↗ tickflow → tushare → akshare → baostock → efinance（自动降级）
+            ↗ A 股：tickflow → tushare → akshare → baostock → efinance（自动降级）
+            ↗ 港股 / 美股：TickFlow + 本地 universe
 ```
 
 - 优先读 Supabase 缓存
 - 缺口只补拉缺失日期
 - 补拉后回写缓存
 - 行情缓存保留约 320 个交易日窗口
+- `data/market_universes/*.json` 维护 A 股 / 港股 / 美股 / ETF 的代码、名称和搜索元数据
 
 ---
 

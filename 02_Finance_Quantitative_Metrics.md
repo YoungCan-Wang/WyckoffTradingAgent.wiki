@@ -80,4 +80,4 @@ Bias = (当前价 - MA200) / MA200 × 100%
 
 回测只用了"今天还在上市的公司"数据。那些中途退市爆雷的股票不在样本里，导致高估了策略的安全性。
 
-> 更多术语见 [GLOSSARY.md](https://github.com/YoungCan-Wang/Wyckoff-Analysis/blob/main/GLOSSARY.md)
+> 更多术语见 [GLOSSARY.md](https://github.com/YoungCan-Wang/WyckoffTradingAgent/blob/main/GLOSSARY.md)
