@@ -167,6 +167,8 @@ TAIL_KEEP = 4         # 保留最近 4 条消息不压缩
 - `portfolio` → 保留 diagnostics 或 positions
 - 通用 → 保留 error、message、status、code、name、result
 
+超大工具结果会进一步符号化卸载：原文写入 `~/.wyckoff/tool-results/*.json`，上下文只保留 `node_id`、`result_ref`、Mermaid 节点和预览；`index.jsonl` 记录节点到原文文件的映射。这来自 TencentDB-Agent-Memory 的短期记忆思路：高层符号负责推理，底层文件负责证据恢复。
+
 ### 尾部扩展保护
 
 如果 tail 里有引用了某个 tool_call_id 的 `tool` 消息，但对应的 `assistant`（发起调用的那条）在 head 里，压缩时会把那条 assistant 拉进 tail——防止出现"有工具结果但找不到对应调用"的孤儿消息。
@@ -177,7 +179,7 @@ TAIL_KEEP = 4         # 保留最近 4 条消息不压缩
 
 ### 设计目标
 
-让 Agent 跨会话记住用户的偏好、持仓观点和历史结论，不需要用户每次重新说一遍。
+让 Agent 跨会话记住用户的偏好、持仓观点和历史结论，不需要用户每次重新说一遍。记忆系统按 TencentDB-Agent-Memory 的分层思想改造：L0 保留原始证据，L1 保存原子事实，L2 聚合场景，L3 形成用户画像。
 
 ### 存储
 
@@ -185,14 +187,20 @@ SQLite `agent_memory` 表 + FTS5 全文索引。
 
 | 字段 | 含义 |
 |------|------|
-| memory_type | preference / session / stock_opinion / decision / market_view |
+| memory_type | preference / persona / scenario / stock_opinion / decision / market_view |
+| memory_level | L1 / L2 / L3 |
 | content | 记忆内容 |
 | codes | 关联的股票代码（逗号分隔） |
+| source_ref | 来源引用，如 `chat_log:<session_id>` |
+| confidence | 提取置信度 |
+| metadata | 提取器、来源等扩展信息 |
 | created_at | 时间戳 |
 
 ### 记忆写入（两个时机）
 
-**会话结束时**：对最近 40 条消息调用 LLM 提取结构化记忆。`[偏好]` 前缀的存为 preference 类型，其余存为 session。
+**会话结束时**：对最近 40 条消息调用 LLM 提取 L1 原子记忆。`[股票]` 存为 `stock_opinion`，`[决策]` 存为 `decision`，`[市场]` 存为 `market_view`，`[偏好]` 存为 `preference`。TUI 同时写入 `source_ref=chat_log:<session_id>`，便于下钻。
+
+**层级刷新时**：当本轮沉淀出足够多 L1 原子记忆后，再生成 L2 `scenario` 和 L3 `persona`。日常召回优先使用画像和场景，具体事实再回查 L1/L0。
 
 **上下文压缩前**：在旧消息被压缩丢弃之前，先提取其中的偏好信号存入 SQLite（Memory Flush），防止压缩导致用户偏好丢失。
 
@@ -206,24 +214,36 @@ SQLite `agent_memory` 表 + FTS5 全文索引。
    - FTS5 全文搜索（权重 1.0）
    - 股票代码精确匹配（权重 0.85）
    - 关键词 LIKE 匹配（权重 0.6）
-4. **时间衰减**：`score × 2^(-天数/30)`，半衰期 30 天。preference 类型不衰减
-5. 取 Top 8 条记忆 + Top 5 条 preference，注入系统提示
+4. **时间衰减**：`score × 2^(-天数/30)`，半衰期 30 天。preference / persona 不衰减
+5. 取 Top 8 条相关记忆 + L3 persona + Top 5 条 preference，注入系统提示
 
 ### 记忆注入格式
 
 ```
-# 用户偏好
+# 用户画像
 - 不做创业板，风险承受偏保守
 - 持仓不超过5只
 
-# 历史记忆
-- [2026-04-20] 分析过600519，认为处于吸筹末期
-- [2026-04-18] 用户对尾盘策略表示满意
+# 相关场景
+- #18 [2026-05-15] 000001 吸筹后等待放量确认
+
+# 历史原子记忆
+- #12 [2026-05-15] 分析过600519，认为处于吸筹末期 | 源:chat_log:abc123
 ```
+
+### 记忆追溯
+
+每条 L1 记忆保留 `#id` 和 `source_ref`。CLI 可执行：
+
+```bash
+wyckoff memory trace <id>
+```
+
+这会打印记忆内容、层级、来源会话和最近几条 `chat_log` 片段，避免高层摘要变成不可验证的黑盒。
 
 ### 记忆容量控制
 
-每种类型有上限（preference 50 条，stock_opinion/decision 30 条，market_view 20 条），超出自动裁剪最旧的。90 天以上的非 preference 记忆自动清理。
+每种类型有上限（preference 50 条，persona 5 条，scenario 20 条，stock_opinion/decision 30 条，market_view 20 条），超出自动裁剪最旧的。90 天以上的普通记忆自动清理，preference/persona 长期保留。
 
 ---
 

@@ -61,7 +61,7 @@ Step2（全市场筛选）→ Step2.5（信号确认）→ Step3（AI 研报）�
 - Agent Loop：`cli/agent.py`
 - Provider：`cli/providers/`（OpenAI-compatible，支持多模型切换和 fallback）
 - 工具：10 个金融工具 + 4 个通用工具（执行命令、读写文件、抓取网页）
-- 特有能力：后台任务、Agent 记忆、上下文压缩、Skills 扩展
+- 特有能力：后台任务、分层 Agent 记忆（L1 原子 / L2 场景 / L3 画像）、上下文压缩、Skills 扩展
 
 ### React Web 栈（主力 Web 端）
 
