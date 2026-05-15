@@ -37,6 +37,7 @@
 10. [回测方法学](05_Backtest_Methodology) — 回测参数、两种离场口径、已知偏差
 11. [为什么回测要用单利](05b_Backtest_Simple_vs_Compound) — 单利 vs 复利口径选择、过拟合过滤、wbt 工具
 12. [策略变更记录](07_Strategy_Change_Log) — 不同版本的结果为什么不能直接对比
+13. [策略衰减机制与对策](12_Research_Strategy_Decay) — 为什么策略必然衰减，以及系统级对抗方案
 
 ---
 
