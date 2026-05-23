@@ -21,6 +21,8 @@
 
 核心运行时：`cli/runtime.py` → `AgentRuntime`
 
+> 代码核对时间：2026-05-24，主仓库 `main@11106a2`。本文按当前 CLI/Web Agent 实现描述，已把旧设计稿里和代码不一致的推演项收敛掉。
+
 ---
 
 ## 1. 流式输出
@@ -116,7 +118,7 @@ ToolRegistry.execute(name, args)
 
 ### 并发执行
 
-标记为 `concurrency_safe=True` 的工具（如 `analyze_stock`、`search_stock_by_name`）在同一轮有多个 tool_calls 时，会用 `ThreadPoolExecutor(max_workers=5)` 并行执行。非安全工具串行执行。
+标记为 `concurrency_safe=True` 的工具（`search_stock_by_name`、`analyze_stock`、`portfolio`、`get_market_overview`、`get_market_history`、`query_history`）在同一轮有多个 tool_calls 时，会用 `ThreadPoolExecutor(max_workers=5)` 并行执行。非安全工具串行执行。
 
 ### 危险工具确认
 
@@ -167,7 +169,7 @@ TAIL_KEEP = 4         # 保留最近 4 条消息不压缩
 - `portfolio` → 保留 diagnostics 或 positions
 - 通用 → 保留 error、message、status、code、name、result
 
-超大工具结果会进一步符号化卸载：原文写入 `~/.wyckoff/tool-results/*.json`，上下文只保留 `node_id`、`result_ref`、Mermaid 节点和预览；`index.jsonl` 记录节点到原文文件的映射。这来自 TencentDB-Agent-Memory 的短期记忆思路：高层符号负责推理，底层文件负责证据恢复。
+工具结果写回消息前会先走 `format_tool_result_for_context()`：超过 50,000 字符的结果会被符号化卸载，原文写入 `~/.wyckoff/tool-results/*.json`，上下文只保留 `node_id`、`result_ref`、Mermaid 节点和预览；`index.jsonl` 记录节点到原文文件的映射。这来自 TencentDB-Agent-Memory 的短期记忆思路：高层符号负责推理，底层文件负责证据恢复。
 
 ### 尾部扩展保护
 
@@ -179,7 +181,7 @@ TAIL_KEEP = 4         # 保留最近 4 条消息不压缩
 
 ### 设计目标
 
-让 Agent 跨会话记住用户的偏好、持仓观点和历史结论，不需要用户每次重新说一遍。记忆系统按 TencentDB-Agent-Memory 的分层思想改造：L0 保留原始证据，L1 保存原子事实，L2 聚合场景，L3 形成用户画像。
+让 Agent 跨会话记住用户的稳定偏好、非显而易见的决策逻辑和可复用场景，不需要用户每次重新说一遍。记忆系统按 TencentDB-Agent-Memory 的分层思想改造：L0 保留原始证据，L1 保存原子记忆，L2 聚合场景，L3 形成用户画像。
 
 ### 存储
 
@@ -187,7 +189,7 @@ SQLite `agent_memory` 表 + FTS5 全文索引。
 
 | 字段 | 含义 |
 |------|------|
-| memory_type | preference / persona / scenario / stock_opinion / decision / market_view |
+| memory_type | 当前自动写入以 preference / decision / scenario / persona 为主；本地库仍兼容 stock_opinion / market_view / fact / session 等旧类型 |
 | memory_level | L1 / L2 / L3 |
 | content | 记忆内容 |
 | codes | 关联的股票代码（逗号分隔） |
@@ -196,13 +198,13 @@ SQLite `agent_memory` 表 + FTS5 全文索引。
 | metadata | 提取器、来源等扩展信息 |
 | created_at | 时间戳 |
 
-### 记忆写入（两个时机）
+### 记忆写入（三个时机）
 
-**会话结束时**：对最近 40 条消息调用 LLM 提取 L1 原子记忆。`[股票]` 存为 `stock_opinion`，`[决策]` 存为 `decision`，`[市场]` 存为 `market_view`，`[偏好]` 存为 `preference`。TUI 同时写入 `source_ref=chat_log:<session_id>`，便于下钻。
+**会话结束时**：对最近 40 条消息调用 LLM 提取 L1 原子记忆，但当前只提取两类：`[偏好]` 存为 `preference`，`[决策]` 存为 `decision`。提取 prompt 明确跳过具体买卖事实、临时调仓、当前市场状态和工具调用细节。TUI 同时写入 `source_ref=chat_log:<session_id>`，便于下钻。
 
-**层级刷新时**：当本轮沉淀出足够多 L1 原子记忆后，再生成 L2 `scenario` 和 L3 `persona`。日常召回优先使用画像和场景，具体事实再回查 L1/L0。
+**层级刷新时**：当已有偏好/决策记忆达到阈值后，再生成 `[场景]` → L2 `scenario` 和 `[画像]` → L3 `persona`。日常召回优先使用画像和场景，具体事实再回查 L1/L0。
 
-**上下文压缩前**：在旧消息被压缩丢弃之前，先提取其中的偏好信号存入 SQLite（Memory Flush），防止压缩导致用户偏好丢失。
+**上下文压缩前**：在旧消息被压缩丢弃之前，先从待压缩的 user/assistant 消息里提取持久偏好或重要结论，并按 `preference` 写入 SQLite（Memory Flush），防止压缩导致用户偏好丢失。
 
 ### 记忆召回（每轮对话前）
 
@@ -215,7 +217,7 @@ SQLite `agent_memory` 表 + FTS5 全文索引。
    - 股票代码精确匹配（权重 0.85）
    - 关键词 LIKE 匹配（权重 0.6）
 4. **时间衰减**：`score × 2^(-天数/30)`，半衰期 30 天。preference / persona 不衰减
-5. 取 Top 8 条相关记忆 + L3 persona + Top 5 条 preference，注入系统提示
+5. 取 Top 8 条相关记忆 + L3 persona + Top 5 条 preference，注入系统提示；历史原子记忆当前只注入 `preference` 和 `decision`
 
 ### 记忆注入格式
 
@@ -227,8 +229,8 @@ SQLite `agent_memory` 表 + FTS5 全文索引。
 # 相关场景
 - #18 [2026-05-15] 000001 吸筹后等待放量确认
 
-# 历史原子记忆
-- #12 [2026-05-15] 分析过600519，认为处于吸筹末期 | 源:chat_log:abc123
+# 历史记忆
+- #12 [2026-05-15] 用户因为板块轮动加速而缩短持仓周期 | 源:chat_log:abc123
 ```
 
 ### 记忆追溯
@@ -289,7 +291,9 @@ if missing_required_tool(expectation, used_tools):
 
 如果同一个工具被用相同参数调了 3 次以上，说明模型陷入了死循环。检测方式：
 - 精确匹配：`(tool_name, args_hash)` 在最近 6 次调用中出现 ≥ 3 次
-- 模糊匹配：参数的 3-gram Jaccard 相似度 ≥ 0.8
+- 模糊匹配：参数长度 ≥ 50 字符时，3-gram Jaccard 相似度 ≥ 0.8 的同工具参数出现 ≥ 3 次
+
+`check_background_tasks` 这类轮询工具豁免 doom-loop 检测。
 
 触发后直接返回错误，中断循环。
 
@@ -352,17 +356,17 @@ TUI 会显示黄色 ⚡ 提示告知用户发生了 fallback。
 
 ### 模型特殊适配（Web 端）
 
-Web 端所有 Provider 统一走 `@ai-sdk/openai` + 自定义 `reasoningFetch`，但有两处针对特定模型的兼容适配：
+Web 端使用 Vercel AI SDK：Anthropic 协议走 `@ai-sdk/anthropic`，其它 OpenAI-compatible 端点走 `@ai-sdk/openai`。两条路径都通过 `/api/llm-proxy` 和自定义 `buildReasoningFetch()` 发起请求，便于统一代理、错误处理和 reasoning 内容透传。
 
-#### A. OpenAI GPT-5.5 — Strict Mode Schema
+#### A. OpenAI-compatible — Strict Tool Schema
 
-OpenAI 的 structured outputs（`strict: true`）对 tool schema 有额外约束：
+OpenAI-compatible tool schema 对字段完整性更敏感：
 - 不允许 `.optional()` — 必须用 `.nullable()` 声明可为空的字段
 - 所有字段必须显式存在于 schema 中，不能缺省
 
-适配方式：tool parameters 中 `.optional()` → `.nullable()`，`.optional().default(N)` 改为直接 `.number().describe('通常N')`。
+适配方式：tool `inputSchema` 中 `.optional()` → `.nullable()`，带默认值的数字参数改为 `.number().describe('通常N')`，执行函数里再用 `??` 补默认值。
 
-位置：`web/apps/web/src/lib/chat-agent.ts` → `buildTools()` 中所有 tool 的 `parameters`。
+位置：`web/apps/web/src/lib/chat-agent.ts` → `buildTools()` 中所有 tool 的 `inputSchema`。
 
 #### B. DeepSeek V4 — reasoning_content 流式回传
 
@@ -370,7 +374,7 @@ DeepSeek V4 开启 thinking mode 后，要求**每条 assistant 消息**都必�
 
 问题：AI SDK 的 `@ai-sdk/openai` 不解析 DeepSeek 的 `delta.reasoning_content`，且流式响应无法用 `.json()` 提取。
 
-适配方式：模块级 `reasoningFetch` 拦截 SSE 流，通过 `TransformStream` 透明解析每个 chunk 中的 `delta.reasoning_content`，累积后存入 `reasoningCache`。下次请求时自动注入到对应 assistant 消息体中。
+适配方式：`buildReasoningFetch(cache)` 拦截 SSE 流，通过 `TransformStream` 透明解析每个 chunk 中的 `delta.reasoning_content`，累积后存入调用方传入的 `reasoningCache`。下次请求时自动注入到对应 assistant 消息体中。
 
 ```
 请求 → 注入缓存的 reasoning_content 到 body.messages
@@ -379,9 +383,9 @@ DeepSeek V4 开启 thinking mode 后，要求**每条 assistant 消息**都必�
      → flush() 时推入 reasoningCache
 ```
 
-Cache 为模块级变量（跨轮次共享），"新对话" 时调用 `resetReasoningCache()` 清空。
+Cache 不是模块级全局变量。`createReasoningCache()` 返回一个 `string[]`，由调用方传入 `runChatAgentStream()` / `buildTools()` / `createProxiedProvider()`；新对话创建新的 cache 即可隔离 reasoning 历史。
 
-位置：`web/apps/web/src/lib/chat-agent.ts` → `reasoningFetch` + `reasoningCache`。
+位置：`web/apps/web/src/lib/chat-agent.ts` → `createReasoningCache()`、`buildReasoningFetch()`、`runChatAgentStream()`。
 
 ---
 
@@ -484,9 +488,9 @@ description: DCF 估值分析
 
 | 名称 | 职责 | 工具子集 |
 |------|------|---------|
-| Research | 信息检索和整理 | search_stock_by_name, web_fetch, read_file |
-| Analysis | 深度分析 | analyze_stock, get_market_overview, query_history |
-| Trading | 交易决策 | portfolio, update_portfolio, generate_strategy_decision |
+| Research | 资料、市场和回测检索 | search_stock_by_name, analyze_stock, get_market_overview, get_market_history, query_history, screen_stocks, run_backtest, check_background_tasks |
+| Analysis | 深度诊断和报告 | analyze_stock, portfolio, get_market_overview, get_market_history, generate_ai_report |
+| Trading | 持仓和交易决策 | portfolio, update_portfolio, generate_strategy_decision, analyze_stock, get_market_overview, get_market_history |
 
 ### 实现
 
@@ -502,16 +506,16 @@ description: DCF 估值分析
 
 | 事件 | 内容 |
 |------|------|
-| `init` | 用户输入、系统提示、工具列表 |
+| `init` | 用户输入和 session_id |
 | `thinking` | 模型推理过程 |
-| `tool_result` | 每次工具调用的入参和结果 |
+| `tool_result` | 每次工具调用的工具名、入参、耗时、结果或错误 |
 | `compaction` | 压缩前后的消息列表 |
 | `final` | 最终回复文本 |
-| `error` | 异常堆栈 |
+| `error` | 异常信息 |
 
 敏感信息（api_key、token、password 等）自动脱敏。
 
-用途：排查"模型为什么给了奇怪的回复"——看 scratchpad 就能还原完整决策链路。
+用途：排查"模型为什么给了奇怪的回复"——看 scratchpad 能还原本轮执行轨迹。系统提示、工具 schema 和 scratchpad 路径会在 TUI 最终写入的 `chat_log.metadata` 中保存，不在 scratchpad 的 `init` 事件里重复记录。
 
 ---
 
@@ -550,7 +554,7 @@ description: DCF 估值分析
 
 ### 触发后行为
 
-超时后 `run_stream()` 会向 TUI 发送 `retry` 事件，用户看到"⚠ 模型响应超时"提示。AgentRuntime 会自动重试该轮（不丢失上下文），最多重试 2 次。
+超时后 `_iter_with_timeout()` 会关闭可关闭的 stream，并抛出 `TimeoutError("模型响应超时...")`。TUI 捕获后展示友好的错误信息，并回滚本轮内存消息，避免半截上下文进入下一轮。当前代码不会对流式超时自动重试；自动 `retry` 事件只用于 Loop Guard 发现模型漏调必需工具的场景。
 
 ---
 
@@ -636,7 +640,7 @@ wyckoff model list                 # 查看模型列表，💡 标记当前 ligh
 | **流式优先** | 第一个字 200ms 内出现，用户不干等 |
 | **Loop 约束模型** | 模型可以犯错，但状态机会纠偏 |
 | **后台不阻塞** | 重计算不卡对话，完成后自动通知 |
-| **记忆有衰减** | 30 天半衰期，偏好永不过期 |
+| **记忆有衰减** | 30 天半衰期，偏好和画像长期保留 |
 | **Provider 无关** | 切换模型不需要改任何业务代码 |
 | **危险需确认** | 改持仓、执行命令、写文件必须用户点头 |
 | **连接不信任** | 流式读取加超时，半开连接不会卡死进程 |
