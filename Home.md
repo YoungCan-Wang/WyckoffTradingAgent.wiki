@@ -2,9 +2,9 @@
 
 欢迎来到 WyckoffAgent 知识库。
 
-本 Wiki 是项目的**方法论解释层**：它解释系统为什么这样设计、背后的交易逻辑是什么，以及哪些规则不能被 AI 推荐和短期收益冲昏。
+本 Wiki 是项目的**方法论解释层**：它解释系统为什么这样设计、背后的交易逻辑是什么，以及哪些规则不能被 AI 推荐和短期收益带偏。
 
-如果你要查安装、配置、接口或数据表，请优先看主仓库文档：
+如果你要查安装、配置、接口、数据表或术语定义，请优先看主仓库文档：
 
 | 问题 | 去哪里看 |
 |------|----------|
@@ -19,54 +19,64 @@
 
 ### 新人理解系统
 
-[威科夫理论入门](01_Finance_Wyckoff_Method) → [量化选股指标](02_Finance_Quantitative_Metrics) → [系统架构总览](09_Tech_Architecture)
+[系统产品介绍](01_Product_Overview) → [威科夫理论入门](02_Finance_Wyckoff_Method) → [量化选股指标](03_Finance_Quantitative_Metrics) → [系统架构总览](09_Tech_Architecture)
 
-先搞清楚 Spring、LPS、SOS、EVR、RS、RPS、ATR 这些基础概念，再看系统如何把它们串成漏斗和 Agent 工作流。
+先搞清楚系统要解决什么问题，再看量价结构、指标分层和工程架构。具体术语定义查 [GLOSSARY.md](https://github.com/YoungCan-Wang/WyckoffTradingAgent/blob/main/GLOSSARY.md)。
 
 ### 准备实盘
 
-[风险管理：本金不能亏损](04_Finance_Risk_Management) → [板块轮动与大盘水温](03_Finance_Sector_Rotation_Regime) → [回测方法学](05_Backtest_Methodology)
+[风险管理：本金不能亏损](05_Finance_Risk_Management) → [板块轮动与大盘水温](04_Finance_Sector_Rotation_Regime) → [回测方法学](06_Backtest_Methodology)
 
 实盘先看本金基准、安全垫和仓位门禁，再谈选股和收益。AI 可以给建议，但资金暴露必须由风控规则决定。
 
 ### 做策略研究
 
-[回测方法学](05_Backtest_Methodology) → [为什么回测要用单利](06_Backtest_Simple_vs_Compound) → [策略变更记录](07_Strategy_Change_Log) → [策略衰减机制与对策](08_Research_Strategy_Decay)
+[回测方法学](06_Backtest_Methodology) → [为什么回测要用单利](07_Backtest_Simple_vs_Compound) → [策略衰减机制与对策](08_Research_Strategy_Decay)
 
 这里重点是口径一致、结果可比、识别过拟合，以及理解策略上线后为什么必然衰减。
 
 ### 做工程开发
 
-[系统架构总览](09_Tech_Architecture) → [Agent Loop 设计](11_Tech_Agent_Loop_and_Harness) → [Agent 设计专题](12_Tech_Agent_Design) → [Python 工程实践](14_Tech_Python_Engineering)
+[系统架构总览](09_Tech_Architecture) → [AI 集成策略](10_Tech_LLM_RAG_Integration) → [Agent 设计专题](11_Tech_Agent_Design) → [Python 工程实践](13_Tech_Python_Engineering)
 
-先看系统边界，再看 Agent 执行闭环、工具注册、上下文、后台任务和工程约束。
+先看系统边界，再看 Agent 执行闭环、上下文、后台任务和工程约束。
 
 ---
 
 ## 完整目录
 
+### 产品总览
+
+1. [系统产品介绍](01_Product_Overview) — 产品定位、核心工作流、使用场景和边界
+
 ### 交易方法论
 
-1. [威科夫理论入门](01_Finance_Wyckoff_Method) — Spring、LPS、SOS、EVR 是什么，系统怎么用代码识别它们
-2. [量化选股指标](02_Finance_Quantitative_Metrics) — RS、RPS、ATR、乖离率等指标的含义和在系统中的用法
-3. [板块轮动与大盘水温](03_Finance_Sector_Rotation_Regime) — A 股板块一日游的实证数据，以及系统如何据此控仓
-4. [风险管理：本金不能亏损](04_Finance_Risk_Management) — 本金口径、安全垫、多策略组合和实盘风控门禁
+2. [威科夫理论入门](02_Finance_Wyckoff_Method) — 系统如何把 Wyckoff 信号变成可执行筛选证据
+3. [量化选股指标](03_Finance_Quantitative_Metrics) — RS、RPS、ATR 等指标在漏斗中的分工
+4. [板块轮动与大盘水温](04_Finance_Sector_Rotation_Regime) — A 股板块一日游的实证数据，以及系统如何据此控仓
+5. [风险管理：本金不能亏损](05_Finance_Risk_Management) — 本金口径、安全垫、多策略组合和实盘风控门禁
 
 ### 回测与研究
 
-5. [回测方法学](05_Backtest_Methodology) — 回测参数、两种离场口径、已知偏差
-6. [为什么回测要用单利](06_Backtest_Simple_vs_Compound) — 单利 vs 复利口径选择、过拟合过滤、wbt 工具
-7. [策略变更记录](07_Strategy_Change_Log) — 不同版本的结果为什么不能直接对比
+6. [回测方法学](06_Backtest_Methodology) — 回测参数、两种离场口径、已知偏差
+7. [为什么回测要用单利](07_Backtest_Simple_vs_Compound) — 单利 vs 复利口径选择、过拟合过滤、wbt 工具
 8. [策略衰减机制与对策](08_Research_Strategy_Decay) — 为什么策略必然衰减，以及系统级对抗方案
 
 ### 技术实现
 
 9. [系统架构总览](09_Tech_Architecture) — 定时管线 + 三条 Agent 交互栈的全局视图
 10. [AI 集成策略](10_Tech_LLM_RAG_Integration) — 为什么不直接喂 K 线给大模型，以及 RAG 防雷机制
-11. [Agent Loop 设计](11_Tech_Agent_Loop_and_Harness) — CLI Agent 的执行闭环、loop guard 和回归测试
-12. [Agent 设计专题](12_Tech_Agent_Design) — 流式输出、工具注册、上下文压缩、记忆系统、React Loop、Provider 抽象、后台任务、Skills、TCP 超时、LLM 智能路由
-13. [GitHub Actions 运维](13_Tech_Actions_Operations) — 定时任务排障指南
-14. [Python 工程实践](14_Tech_Python_Engineering) — 类型注解、IO/计算分离、向量化等设计原则
+11. [Agent 设计专题](11_Tech_Agent_Design) — 流式输出、工具注册、上下文压缩、记忆系统、Agent Loop、后台任务、Skills、Provider 抽象
+12. [GitHub Actions 运维](12_Tech_Actions_Operations) — 定时任务排障指南
+13. [Python 工程实践](13_Tech_Python_Engineering) — 类型注解、IO/计算分离、向量化等设计原则
+
+---
+
+## 内容边界
+
+- `GLOSSARY.md` 负责术语定义和英文缩写。
+- Wiki 负责方法论、设计取舍和系统映射。
+- README 系列负责安装、配置、命令和接口。
 
 ---
 

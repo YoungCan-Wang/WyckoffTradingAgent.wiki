@@ -2,7 +2,7 @@
 
 A 股最显著的特征之一：**板块一日游**。今天涨停的行业明天就哑火，资金一天一换。
 
-本篇记录系统如何应对这种快速轮动，以及大盘水温仓位控制的实证依据。
+本篇记录系统如何应对这种快速轮动，以及大盘水温仓位控制的实证依据。板块、水温、watch_score 等术语定义见主仓库 [GLOSSARY.md](https://github.com/YoungCan-Wang/WyckoffTradingAgent/blob/main/GLOSSARY.md)，这里重点讲系统为什么这样调参。
 
 ---
 

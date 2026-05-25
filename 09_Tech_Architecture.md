@@ -122,4 +122,4 @@ CLI 栈额外提供：`exec_command`、`read_file`、`write_file`、`web_fetch`�
 | 计算与 IO 分离 | `wyckoff_engine.py` 不做任何网络请求，只接受 DataFrame |
 | 容错降级 | 数据源链式降级、RAG 失败不阻断主流程、合规简报降级为模板 |
 | 快照可复现 | 行情落盘为 snapshot，回测全程离线回放 |
-| Loop 约束模型 | 即使模型不调用工具，loop guard 也会强制纠偏（详见第 10 篇） |
+| Loop 约束模型 | 即使模型不调用工具，loop guard 也会强制纠偏（详见第 11 篇） |
