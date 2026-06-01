@@ -107,7 +107,7 @@ flowchart TD
     X --> M["build_memory_context<br/>召回相关记忆"]
     M --> I["prepend_memory_context<br/>临时注入 relevant-memories"]
     I --> S["shrink_stale_tool_results<br/>压缩旧工具结果"]
-    S --> C{"上下文是否超过 25% 窗口"}
+    S --> C{"估算 token（令牌）是否超过<br/>上下文窗口的 25%"}
     C -->|是| C1["flush_memory_before_compaction<br/>压缩前提取持久偏好"]
     C1 --> C2["compact_messages<br/>生成 500 字以内摘要"]
     C -->|否| L
@@ -268,19 +268,21 @@ CLI（命令行）当前注册 19 个工具：
 触发规则：
 
 - 根据模型名匹配 context window（上下文窗口），如 Claude 200K、Gemini 2 1M、OpenAI/Gemini 常见 128K、DeepSeek 64K。
-- `COMPACT_RATIO = 0.25`，达到窗口 25% 触发压缩。
-- 最近上下文按 token budget（令牌预算）保留，默认最多保留 20K token，最少保留 4K token，并保证至少 4 条消息。
+- `COMPACT_RATIO = 0.25`，含义是**已使用的估算 token（模型令牌）超过模型上下文窗口的 25% 时触发压缩**；不是“剩余窗口不足 25%”。
+- 按当前代码，Claude 200K 的触发阈值约 50K token（模型令牌），DeepSeek 64K 的触发阈值约 16K token；没有模型名时使用 12K token 作为保守阈值。
+- 提前触发压缩是主动留安全余量：工具型对话可能突然追加大结果、多条 tool message（工具消息）和重试消息，token 估算也存在误差，等到接近窗口上限再处理更容易导致请求失败、延迟上升或成本失控。
+- 最近上下文按 token budget（令牌预算）保留，默认最多保留 20K token（模型令牌），最少保留 4K token（模型令牌），并保证至少 4 条消息；这里的 4 条只是最低保底，实际会优先按最近 token（模型令牌）预算保留更多上下文。
 - tail（尾部消息）边界不会从 `tool` 消息开始；如果 tail 中有 `tool_call_id`（工具调用编号），会向前扩展，把对应 assistant tool call（助手工具调用）一并纳入，避免孤儿工具结果。
 
 压缩流程：
 
 ```mermaid
 flowchart LR
-    A["messages 超阈值"] --> B["按 token budget 切 head/tail"]
-    B --> C["压缩前 memory flush"]
+    A["messages（消息）超阈值"] --> B["按 token budget（令牌预算）<br/>切 head/tail（头部/尾部）"]
+    B --> C["压缩前 memory flush（记忆刷写）"]
     C --> D["工具结果智能摘要"]
-    D --> E["LLM 生成 500 字以内摘要"]
-    E --> F["[对话摘要] + 接续确认 + tail"]
+    D --> E["LLM（大语言模型）生成 500 字以内摘要"]
+    E --> F["[对话摘要] + 接续确认 + tail（尾部消息）"]
 ```
 
 工具结果不会粗暴截断：
@@ -301,7 +303,7 @@ flowchart LR
 | `PREVIEW_CHARS` | 2,000 | 上下文里保留的大结果预览长度 |
 | `SHRINK_THRESHOLD` | 800 | 旧轮次工具结果超过 800 字符会被二次压缩 |
 
-Web（网页端）也有上下文压缩，但它是 TypeScript（前端脚本语言）本地摘要：`prepareChatMessagesForModel()` 根据同样的 context-window（上下文窗口）/25% 口径构造 `[读盘室对话摘要]`，不调用 CLI compactor（命令行压缩器），也不写入 CLI（命令行）记忆。
+Web（网页端）也有上下文压缩，但它是 TypeScript（前端脚本语言）本地摘要：`prepareChatMessagesForModel()` 根据同样的“已使用 token（模型令牌）超过 context window（上下文窗口）25%”口径构造 `[读盘室对话摘要]`，不调用 CLI compactor（命令行压缩器），也不写入 CLI（命令行）记忆。
 
 ---
 
