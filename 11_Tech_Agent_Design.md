@@ -69,24 +69,65 @@ WyckoffAgent 不是单一入口，而是三条通道共享同一套金融能力�
 
 ```mermaid
 flowchart TD
-    U["用户消息"] --> M["记忆召回 / 系统提示"]
-    M --> C["上下文检查与压缩"]
-    C --> L["provider.chat_stream"]
-    L --> K["消费 chunk 流式片段"]
-    K -->|text_delta| T["流式渲染"]
-    K -->|thinking_delta| R["推理内容记录"]
-    K -->|tool_calls| A["追加 assistant tool message"]
-    A --> B["按工具并发安全性分批"]
-    B --> E["执行工具"]
-    E --> O["tool observation 回灌 messages"]
+    U["用户消息"] --> X["resolve_turn_expectation<br/>识别本轮必需工具"]
+    X --> M["build_memory_context<br/>召回相关记忆"]
+    M --> I["prepend_memory_context<br/>临时注入 relevant-memories"]
+    I --> S["shrink_stale_tool_results<br/>压缩旧工具结果"]
+    S --> C{"上下文是否超过 25% 窗口"}
+    C -->|是| C1["flush_memory_before_compaction<br/>压缩前提取持久偏好"]
+    C1 --> C2["compact_messages<br/>生成 500 字以内摘要"]
+    C -->|否| L
+    C2 --> L["provider.chat_stream<br/>模型流式调用"]
+
+    L --> TO[" _iter_with_timeout<br/>60 秒无 chunk 则超时"]
+    TO --> K["消费 chunk<br/>流式片段"]
+    K -->|text_delta| T["RuntimeEvent:text_delta<br/>TUI 流式渲染"]
+    K -->|thinking_delta| R["RuntimeEvent:thinking_delta<br/>记录推理内容"]
+    K -->|usage| U1["RuntimeEvent:usage<br/>累计 token 用量"]
+
+    K -->|tool_calls| A["追加 assistant tool message<br/>保留 tool_call_id"]
+    A --> MR{"超过 MAX_TOOL_ROUNDS=15"}
+    MR -->|是| ML["done:工具调用轮次超限"]
+    MR -->|否| B["partition_tool_calls<br/>按并发安全性分批"]
+    B --> BC{"concurrency_safe"}
+    BC -->|是| P1["ThreadPoolExecutor<br/>最多 5 线程并发"]
+    BC -->|否| P2["串行执行<br/>避免写操作互相踩踏"]
+    P1 --> DL
+    P2 --> DL
+
+    DL{"doom-loop 检测<br/>最近 6 次内重复 3 次"}
+    DL -->|触发| AB["追加 tool_error<br/>中止本轮工具批次"]
+    DL -->|未触发| AP{"requires_approval<br/>是否高风险工具"}
+    AP -->|是| CF["确认弹窗<br/>允许 / 总是允许 / 修改 / 拒绝"]
+    AP -->|否| BG
+    CF --> BG{"background<br/>是否后台任务"}
+    BG -->|是| BT["BackgroundTaskManager<br/>返回 task_id"]
+    BG -->|否| EX["ToolRegistry.execute<br/>执行确定性 Python 函数"]
+    EX --> ER{"工具是否报错"}
+    ER -->|是| TE["tool_error<br/>错误回灌给模型"]
+    ER -->|否| TR["tool_result<br/>结果回灌给模型"]
+    BT --> TR
+    TE --> FMT
+    TR --> FMT["format_tool_result_for_context<br/>大结果超过 50,000 字符落盘"]
+    FMT --> O["追加 tool observation<br/>写回 messages"]
+    AB --> O
     O --> C
-    K -->|无工具调用| G["Loop Guard 循环守卫检查必需工具"]
-    G -->|漏调| P["注入 retry user message"]
-    P --> C
-    G -->|完成| D["done event / 保存日志"]
+
+    K -->|无工具调用| G{"Loop Guard<br/>必需工具是否漏调"}
+    G -->|漏调且重试小于 2| RT["注入 retry user message<br/>要求直接调用必需工具"]
+    RT --> C
+    G -->|漏调且重试耗尽| W["追加不可靠警告"]
+    W --> D
+    G -->|未漏调| D["done event<br/>保存 chat log / scratchpad"]
+    ML --> D
 ```
 
 `run_stream()` 只产出统一的 `RuntimeEvent`（运行时事件）字典。TUI（终端图形界面）、headless wrapper（无界面兼容封装）、sub-agent（子智能体）和测试都消费这些事件，而不是各自重新实现模型调用和工具循环。
+
+这张图有两个阅读重点：
+
+- **模型前后都由确定性代码兜底**：进入模型前先做记忆召回、旧结果压缩、上下文压缩；模型返回后再做工具分批、审批、后台任务、大结果落盘和错误回灌。
+- **结束条件不是“模型说完了”**：无工具调用时还要经过 Loop Guard（循环守卫）检查；漏调必需工具会注入 retry user message（纠偏用户消息），最多 2 次，仍失败才带警告结束。
 
 主要事件：
 
