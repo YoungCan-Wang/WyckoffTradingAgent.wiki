@@ -40,7 +40,9 @@ AI 不直接看原始数据，也不直接下单。它夹在"已经过滤好的�
 
 ### B. 单股深度分析（交互场景）
 
-- 实现：`app/single_stock_logic.py`
+- CLI / MCP 实现：`agents/chat_tools.py` 的 `analyze_stock`
+- Web 实现：`web/apps/web/src/lib/chat-tools.ts` 的 `execAnalyzeStock`
+- 核心诊断：`core/holding_diagnostic.py` + `core/wyckoff_engine.py`
 - Prompt：`core/prompts.py`
 - 用途：用户指定一只股票，做深度威科夫结构分析
 
@@ -61,7 +63,7 @@ RAG 的作用不是替代模型，而是**补充模型没有的实时信息**。
 2. 匹配高风险关键词（立案、财务造假、债务违约、退市风险等）
 3. 命中 → 一票否决这只候选股
 
-实现位于 `integrations/rag_veto.py`。即使 RAG 接口崩溃，系统会跳过防雷（记录 Warning），不会阻断整条研报流水线。
+实现位于 `integrations/rag_veto.py`。当前默认通过 akshare 拉取东方财富个股新闻，并支持可选的语义 veto（语义否决）配置。即使新闻检索或语义判定失败，系统也会记录错误并跳过该候选的防雷拦截，不会阻断整条研报流水线。
 
 ---
 

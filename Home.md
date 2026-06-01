@@ -66,8 +66,8 @@
 
 9. [系统架构总览](09_Tech_Architecture) — 定时管线 + 三条 Agent 交互栈的全局视图
 10. [AI 集成策略](10_Tech_LLM_RAG_Integration) — 为什么不直接喂 K 线给大模型，以及 RAG 防雷机制
-11. [Agent 设计专题](11_Tech_Agent_Design) — 流式输出、工具注册、上下文压缩、记忆系统、Agent Loop、后台任务、Skills、Provider 抽象
-12. [GitHub Actions 运维](12_Tech_Actions_Operations) — 定时任务排障指南
+11. [Agent 设计专题](11_Tech_Agent_Design) — 流式输出、工具注册、上下文压缩、记忆系统、ReAct Loop、后台任务、Skills、Provider 抽象
+12. [GitHub Actions 运维](12_Tech_Actions_Operations) — 定时任务排障、信号反馈闭环和动态策略开关
 13. [Python 工程实践](13_Tech_Python_Engineering) — 类型注解、IO/计算分离、向量化等设计原则
 
 ---

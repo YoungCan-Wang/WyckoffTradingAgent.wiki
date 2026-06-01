@@ -86,12 +86,21 @@
 - ⚠️ 标的池覆盖 A 股全市场，非冷门标的
 - ⚠️ 最大风险：整个 Wyckoff 形态识别体系被更多量化团队复现
 
-### 规划中的对抗衰减能力（待实现）
+### 已落地的一期对抗衰减能力
 
 详见 [ITERATION_STRATEGY.md](https://github.com/YoungCan-Wang/WyckoffTradingAgent/blob/main/docs/ITERATION_STRATEGY.md)
 
-1. **信号衰减监控**：按信号类型追踪胜率，自动降权失效信号
-2. **多策略动态分配**：AI 候选配额从静态 regime 硬切 → 数据驱动的动态权重
-3. **信号生命周期管理**：实验 → 正式 → 观察 → 退役的闭环
+```mermaid
+flowchart LR
+  A["信号衰减监控"] --> B["signal_health_daily"]
+  B --> C["多策略动态分配"]
+  C --> D["FUNNEL_DYNAMIC_POLICY<br/>shadow / on"]
+  B --> E["信号生命周期管理"]
+  E --> F["signal_registry<br/>ACTIVE / WATCH / RETIRED"]
+```
 
-> 当前阶段：规划中，需额外存储机制支撑。
+1. **信号衰减监控**：按信号类型追踪胜率、平均收益和回撤，自动生成健康度。
+2. **多策略动态分配**：AI 候选配额从静态 regime 硬切 → 数据驱动的动态权重。
+3. **信号生命周期管理**：实验 → 正式 → 观察 → 退役的闭环。
+
+> 当前阶段：一期已落地，建议先用 `FUNNEL_DYNAMIC_POLICY=shadow` 观察 `signal_policy_shadow_runs`，稳定后再切 `on`。

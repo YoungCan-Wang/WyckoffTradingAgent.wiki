@@ -113,4 +113,5 @@ watch_score = 0.25×q20 + 0.20×q5 + 0.05×q3
 | `core/wyckoff_engine.py` | L3 `layer3_sector_resonance()` |
 | `scripts/wyckoff_funnel.py` | watch_score 计算 |
 | `scripts/backtest_runner.py` | `REGIME_POSITION_RATIO` |
-| `scripts/analyze_sector_reversal.py` | 板块轮动实证分析工具 |
+| `scripts/sector_continuity_report.py` | 板块延续性报告 |
+| `scripts/theme_radar_job.py` | 中长线主题雷达任务 |

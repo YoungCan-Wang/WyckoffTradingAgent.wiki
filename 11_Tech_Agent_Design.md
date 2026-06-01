@@ -4,6 +4,8 @@
 
 > 代码核对时间：2026-06-01，主仓库 `main@942a34d`。本页以当前代码为准；历史 Streamlit MVP 不再属于 `main` 的 Agent 架构。
 
+> 本页只描述公开系统设计和代码结构，不包含个人运行数据、账户信息或本地历史内容。
+
 ---
 
 ## 0. 当前实现边界
@@ -72,7 +74,7 @@ flowchart TD
 
 ## 2. Provider 抽象
 
-Provider 接口定义在 `cli/providers/base.py`：
+Provider（模型适配层）接口定义在 `cli/providers/base.py`：
 
 ```python
 class LLMProvider:
@@ -181,6 +183,14 @@ flowchart LR
 
 超大工具结果写回模型前还会经过 `cli/tool_results.py::format_tool_result_for_context()`；超过阈值的内容会落盘到 `~/.wyckoff/tool-results/`，上下文只保留引用、预览和结构化索引。
 
+当前实际阈值：
+
+| 常量 | 当前值 | 含义 |
+|---|---:|---|
+| `MAX_TOOL_RESULT_CHARS` | 50,000 | 单次工具结果超过 5 万字符就落盘 |
+| `PREVIEW_CHARS` | 2,000 | 上下文里保留的大结果预览长度 |
+| `SHRINK_THRESHOLD` | 800 | 旧轮次工具结果超过 800 字符会被二次压缩 |
+
 Web 端也有上下文压缩，但它是 TypeScript 本地摘要：`prepareChatMessagesForModel()` 根据同样的 context-window/25% 口径构造 `[读盘室对话摘要]`，不调用 CLI compactor，也不写入 CLI 记忆。
 
 ---
@@ -237,6 +247,8 @@ flowchart TD
 
 每条记忆保留 `source_ref=chat_log:<session_id>`。CLI 可用 `wyckoff memory trace <id>` 回看来源，避免长期摘要变成不可验证黑盒。
 
+容量控制在 `integrations/local_db.py`：`preference` 50 条、`persona` 5 条、`scenario` 20 条、`session` 50 条、`fact` 50 条、`stock_opinion` 30 条、`decision` 30 条、`market_view` 20 条。超出后按类型裁剪最旧记录；90 天以上的普通记忆会被清理，`preference` 和 `persona` 长期保留。
+
 ---
 
 ## 6. Loop Guard 与死循环保护
@@ -253,10 +265,20 @@ flowchart TD
 
 如果模型漏调必需工具，runtime 会注入 retry user message，最多重试 2 次；仍失败则把警告前置到最终回答里。
 
+当前实际阈值：
+
+| 常量 | 当前值 | 含义 |
+|---|---:|---|
+| `MAX_TOOL_ROUNDS` | 15 | 单轮用户请求最多 15 轮模型-工具往返 |
+| `MAX_INCOMPLETE_TOOL_RETRIES` | 2 | 漏调必需工具时最多纠偏 2 次 |
+| `DOOM_LOOP_WINDOW` | 6 | 死循环检测看最近 6 次工具调用 |
+| `DOOM_LOOP_THRESHOLD` | 3 | 同工具同参数出现 3 次即判定疑似死循环 |
+| `DOOM_LOOP_EXEMPT` | `check_background_tasks` | 后台任务状态查询允许重复 |
+
 Doom-loop 防护用于阻止同一工具同参数反复调用：
 
-- 精确匹配：最近窗口中同一 `(tool_name, args_hash)` 出现 3 次。
-- 模糊匹配：长参数文本做 3-gram Jaccard，相似度过高也视为重复。
+- 精确匹配：最近 6 次调用中同一 `(tool_name, args_hash)` 出现 3 次。
+- 模糊匹配：参数文本长度达到 50 字符后，3-gram Jaccard 相似度达到 0.8 的同工具调用出现 3 次。
 - `check_background_tasks` 这类轮询工具豁免。
 
 触发后 runtime 会写入工具错误 observation，并中止本轮剩余工具调用，避免模型把外部 API 或本地任务打爆。
@@ -349,7 +371,7 @@ Web 端核心文件：`web/apps/web/src/lib/chat-agent.ts`。
 - 通过 `/api/llm-proxy` 代理模型请求，统一 base_url、安全校验和错误处理。
 - 用 `buildReasoningFetch()` 解析 SSE 中的 `reasoning_content`，并在下一轮补回 assistant message，兼容 DeepSeek 等模型的 thinking mode。
 
-Web 工具当前包括：
+Web 工具当前包括 13 个：
 
 `search_stock`、`view_portfolio`、`market_overview`、`market_history`、`query_recommendations`、`query_tail_buy`、`plan_portfolio_update`、`execute_portfolio_update`、`analyze_stock`、`screen_stocks`、`generate_ai_report`、`generate_strategy_decision`、`intraday_analysis`
 
