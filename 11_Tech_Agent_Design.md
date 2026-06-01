@@ -65,7 +65,41 @@ WyckoffAgent 不是单一入口，而是三条通道共享同一套金融能力�
 
 核心实现：`cli/runtime.py::AgentRuntime`。
 
-它把一次用户请求拆成一个 provider-agnostic（不绑定具体模型供应商）的事件循环：
+它把一次用户请求拆成一个 provider-agnostic（不绑定具体模型供应商）的事件循环。这里保留两张图：
+
+- **简版图**：用于快速理解 Agent Runtime（智能体运行时）的主循环，适合放在面试开场解释。
+- **详版图**：用于展开工程细节，说明记忆、压缩、工具审批、后台任务、大结果落盘、错误回灌和循环保护。
+
+### 简版：核心闭环
+
+```mermaid
+flowchart TD
+    U["用户消息"] --> M["记忆召回 / 系统提示"]
+    M --> C["上下文检查与压缩"]
+    C --> L["provider.chat_stream"]
+    L --> K["消费 chunk 流式片段"]
+    K -->|text_delta| T["流式渲染"]
+    K -->|thinking_delta| R["推理内容记录"]
+    K -->|tool_calls| A["追加 assistant tool message"]
+    A --> B["按工具并发安全性分批"]
+    B --> E["执行工具"]
+    E --> O["tool observation 回灌 messages"]
+    O --> C
+    K -->|无工具调用| G["Loop Guard 循环守卫检查必需工具"]
+    G -->|漏调| P["注入 retry user message"]
+    P --> C
+    G -->|完成| D["done event / 保存日志"]
+```
+
+简版图只表达一件事：**Agent 不是一次模型问答，而是“模型推理 → 工具执行 → 观察结果回灌 → 再次推理”的闭环**。面试里先用这张图讲整体，会比一上来讲所有兜底逻辑更容易让人跟上。
+
+### 详版：工程展开
+
+详版图沿着三条线展开：
+
+1. **模型前处理**：识别必需工具、召回记忆、压缩旧工具结果、必要时压缩上下文。
+2. **工具执行治理**：最大轮数、并发/串行分批、高风险审批、后台任务、死循环检测。
+3. **模型后处理**：工具结果或错误回灌、大结果落盘、漏调必需工具时纠偏、最终保存日志。
 
 ```mermaid
 flowchart TD
@@ -79,7 +113,7 @@ flowchart TD
     C -->|否| L
     C2 --> L["provider.chat_stream<br/>模型流式调用"]
 
-    L --> TO[" _iter_with_timeout<br/>60 秒无 chunk 则超时"]
+    L --> TO["_iter_with_timeout<br/>60 秒无 chunk 则超时"]
     TO --> K["消费 chunk<br/>流式片段"]
     K -->|text_delta| T["RuntimeEvent:text_delta<br/>TUI 流式渲染"]
     K -->|thinking_delta| R["RuntimeEvent:thinking_delta<br/>记录推理内容"]
@@ -122,9 +156,11 @@ flowchart TD
     ML --> D
 ```
 
+详版图不是让读者一次性背完，而是给面试追问时展开。比如被问“工具结果太大怎么办”，就看 `format_tool_result_for_context` 这条线；被问“模型漏调工具怎么办”，就看 `Loop Guard` 这条线；被问“工具反复调用怎么办”，就看 `doom-loop` 这条线。
+
 `run_stream()` 只产出统一的 `RuntimeEvent`（运行时事件）字典。TUI（终端图形界面）、headless wrapper（无界面兼容封装）、sub-agent（子智能体）和测试都消费这些事件，而不是各自重新实现模型调用和工具循环。
 
-这张图有两个阅读重点：
+两张图共同强调两个设计重点：
 
 - **模型前后都由确定性代码兜底**：进入模型前先做记忆召回、旧结果压缩、上下文压缩；模型返回后再做工具分批、审批、后台任务、大结果落盘和错误回灌。
 - **结束条件不是“模型说完了”**：无工具调用时还要经过 Loop Guard（循环守卫）检查；漏调必需工具会注入 retry user message（纠偏用户消息），最多 2 次，仍失败才带警告结束。
