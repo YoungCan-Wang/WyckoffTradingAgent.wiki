@@ -2,7 +2,7 @@
 
 本页记录 WyckoffAgent 当前代码中的 Agent（智能体）工程设计，重点解释 CLI（命令行）/ TUI（终端图形界面）里的完整 Agent Runtime（智能体运行时），以及 Web（网页端）、MCP（模型上下文协议）如何复用工具层但采用不同运行时。
 
-> 代码核对时间：2026-06-01，主仓库 `main@942a34d`。本页以当前代码为准；历史 Streamlit MVP 不再属于 `main` 的 Agent 架构。
+> 代码核对时间：2026-06-01，主仓库 `main@c456715`。本页以当前代码为准；历史 Streamlit MVP 不再属于 `main` 的 Agent 架构。
 
 > 本页只描述公开系统设计和代码结构，不包含个人运行数据、账户信息或本地历史内容。
 
@@ -31,7 +31,6 @@
 | Compaction | 上下文压缩：把旧对话压成摘要，给后续轮次腾空间 |
 | Memory | 记忆：跨会话保留的稳定偏好和决策逻辑 |
 | Fallback | 故障切换：主模型失败时自动换备用模型 |
-| Routing | 模型路由：按任务复杂度选择 heavy/light 模型 |
 | Reasoning | 推理内容：部分模型输出的内部思考过程 |
 | Token | 令牌：模型上下文长度和计费的基本单位 |
 | SSE | 服务端事件流：流式响应的一种传输格式 |
@@ -107,7 +106,7 @@ flowchart TD
     X --> M["build_memory_context<br/>召回相关记忆"]
     M --> I["prepend_memory_context<br/>临时注入 relevant-memories"]
     I --> S["shrink_stale_tool_results<br/>压缩旧工具结果"]
-    S --> C{"估算 token（令牌）是否超过<br/>上下文窗口的 25%"}
+    S --> C{"估算 token（令牌）是否超过<br/>压缩阈值"}
     C -->|是| C1["flush_memory_before_compaction<br/>压缩前提取持久偏好"]
     C1 --> C2["compact_messages<br/>生成 500 字以内摘要"]
     C -->|否| L
@@ -209,7 +208,6 @@ Provider（模型适配层）的职责是把不同模型 SDK（软件开发工�
 | OpenAI-compatible（OpenAI 兼容接口） | `cli/providers/openai.py` | OpenAI、DeepSeek、Qwen、Kimi 等兼容端点 |
 | Gemini | `cli/providers/gemini.py` | Gemini function calling 适配 |
 | Fallback（故障切换） | `cli/providers/fallback.py` | 限流、超时、服务端错误时切换备用 provider（模型适配层） |
-| Routing（模型路由） | `cli/model_router.py` | 按轮次复杂度在 heavy/light（强模型/轻模型）模型间路由 |
 
 OpenAI-compatible provider（OpenAI 兼容模型适配层）有三类兼容处理：
 
@@ -218,6 +216,12 @@ OpenAI-compatible provider（OpenAI 兼容模型适配层）有三类兼容处�
 3. 对把工具调用输出成 `<tool_call>...</tool_call>` 文本的模型做兜底解析。
 
 流式读取由 `_iter_with_timeout()` 包装：生产者 daemon thread（守护线程）负责读 stream（流式响应），主线程从 queue（队列）取 chunk（流式片段）；60 秒无新 chunk 就抛出超时，避免 TCP 半开连接把 TUI 卡死。
+
+模型元数据由 `cli/model_registry.py` 和 `cli/model_metadata.py` 维护，覆盖 context window（上下文窗口）、reasoning（推理能力）和成本显示：
+
+- `wyckoff model cost <id> --context-window N` 可以显式保存模型上下文窗口。
+- 未显式配置时，`infer_context_window()` 会按模型名推断常见窗口；未知模型默认按 64K token（令牌）处理。
+- `FallbackProvider`（故障切换模型适配层）按默认模型和 fallback（备用模型）顺序尝试，只在限流、超时、网络错误和服务端错误等可恢复异常上切换；配置错误不会被静默吞掉。
 
 ---
 
@@ -267,12 +271,29 @@ CLI（命令行）当前注册 19 个工具：
 
 触发规则：
 
-- 根据模型名匹配 context window（上下文窗口），如 Claude 200K、Gemini 2 1M、OpenAI/Gemini 常见 128K、DeepSeek 64K。
-- `COMPACT_RATIO = 0.25`，含义是**已使用的估算 token（模型令牌）超过模型上下文窗口的 25% 时触发压缩**；不是“剩余窗口不足 25%”。
-- 按当前代码，Claude 200K 的触发阈值约 50K token（模型令牌），DeepSeek 64K 的触发阈值约 16K token；没有模型名时使用 12K token 作为保守阈值。
-- 提前触发压缩是主动留安全余量：工具型对话可能突然追加大结果、多条 tool message（工具消息）和重试消息，token 估算也存在误差，等到接近窗口上限再处理更容易导致请求失败、延迟上升或成本失控。
+- context window（上下文窗口）优先来自用户配置的 `context_window`，也就是 `wyckoff model cost <id> --context-window N` 保存的值。
+- 未配置时，根据模型名在 `cli/model_metadata.py::infer_context_window()` 中做本地推断，例如 Claude 200K、Gemini 2 1M、OpenAI/GPT 常见 128K、DeepSeek 64K。
+- 未知模型统一按 64K context window（上下文窗口）处理。
+- `COMPACT_RESERVE_RATIO = 0.25` 的含义是**预留 25% 上下文作为 safety reserve（安全缓冲）**，不是“已使用 25% 就压缩”。压缩阈值是 `context_window - reserve`。
+- 预留安全缓冲是为了给 system prompt（系统提示词）、tool schema（工具定义）、后续 tool message（工具消息）、retry message（纠偏消息）和最终输出留空间。工具型对话可能突然追加大结果，token（令牌）估算也有误差，等到窗口快满再压缩更容易导致请求失败或延迟上升。
 - 最近上下文按 token budget（令牌预算）保留，默认最多保留 20K token（模型令牌），最少保留 4K token（模型令牌），并保证至少 4 条消息；这里的 4 条只是最低保底，实际会优先按最近 token（模型令牌）预算保留更多上下文。
 - tail（尾部消息）边界不会从 `tool` 消息开始；如果 tail 中有 `tool_call_id`（工具调用编号），会向前扩展，把对应 assistant tool call（助手工具调用）一并纳入，避免孤儿工具结果。
+
+当前阈值公式：
+
+```text
+reserve = min(max(16_384, context_window * 25%), context_window / 2)
+threshold = context_window - reserve
+```
+
+| 模型/来源 | Context Window（上下文窗口） | 预留缓冲 | 压缩阈值 |
+|---|---:|---:|---:|
+| DeepSeek | 64K | 16.4K | 47.6K |
+| GPT / OpenAI-compatible（OpenAI 兼容接口）常见模型 | 128K | 32K | 96K |
+| Gemini 2 | 1M | 250K | 750K |
+| Claude | 200K | 50K | 150K |
+| 用户显式配置 | 以 `context_window` 为准 | 同一公式计算 | 同一公式计算 |
+| 未知模型 | 64K | 16.4K | 47.6K |
 
 压缩流程：
 
@@ -303,7 +324,7 @@ flowchart LR
 | `PREVIEW_CHARS` | 2,000 | 上下文里保留的大结果预览长度 |
 | `SHRINK_THRESHOLD` | 800 | 旧轮次工具结果超过 800 字符会被二次压缩 |
 
-Web（网页端）也有上下文压缩，但它是 TypeScript（前端脚本语言）本地摘要：`prepareChatMessagesForModel()` 根据同样的“已使用 token（模型令牌）超过 context window（上下文窗口）25%”口径构造 `[读盘室对话摘要]`，不调用 CLI compactor（命令行压缩器），也不写入 CLI（命令行）记忆。
+Web（网页端）也有上下文压缩，但它是 TypeScript（前端脚本语言）本地摘要：`prepareChatMessagesForModel()` 使用同样的“保留 safety reserve（安全缓冲）后再触发压缩”口径构造 `[读盘室对话摘要]`，不调用 CLI compactor（命令行压缩器），也不写入 CLI（命令行）记忆。
 
 ---
 
@@ -548,20 +569,33 @@ Prompt（提示词）模板在 `cli/prompt_templates.py`，用于更结构化的
 
 ---
 
-## 13. LLM 智能路由
+## 13. 模型元数据与故障切换
 
-`cli/model_router.py` 提供 heavy/light（强模型/轻模型）模型路由。
+当前 CLI（命令行）的模型选择由用户配置决定：默认模型负责正常对话，fallback（备用模型）只在可恢复错误时接管。
 
-分类规则：
+模型配置入口：
 
-| 判为 heavy（强模型） | 条件 |
+| 命令 | 作用 |
 |---|---|
-| 多工具结果待合成 | 最近消息中 `tool` 结果数量 >= 2 |
-| 投研关键词 | 分析、诊断、策略、研报、决策、回测、漏斗、筛选、持仓、复盘等 |
-| 长消息 | 最后一条用户消息超过 80 字 |
-| 缺少用户消息 | 保守默认 heavy |
+| `wyckoff model add` | 交互式添加 provider（模型供应商）、API key（接口密钥）、model（模型名）和 base_url（模型服务地址） |
+| `wyckoff model default <id>` | 设置默认模型 |
+| `wyckoff model fallback <id>` | 设置 fallback（备用模型） |
+| `wyckoff model cost <id> --input-per-1m N --output-per-1m N --context-window N` | 配置成本和 context window（上下文窗口）元数据 |
+| `wyckoff model usage --days N` | 汇总最近 N 天的本地模型用量和估算成本 |
 
-其余简单确认、闲聊和短问题可走 light（轻模型）模型。`RoutingProvider`（路由模型适配层）实现同一个 `LLMProvider`（大语言模型适配接口）接口，所以 `AgentRuntime`（智能体运行时）不需要知道当前轮次到底选了哪个 provider（模型适配层）。
+模型元数据来源：
+
+1. 用户显式配置优先，例如 `context_window`、输入/输出 token（令牌）单价。
+2. 未配置 `context_window` 时，`cli/model_metadata.py` 按模型名推断常见上下文窗口。
+3. 未知模型按 64K token（令牌）上下文窗口处理，保证压缩阈值和 UI（用户界面）展示都有保守默认值。
+
+`FallbackProvider`（故障切换模型适配层）的切换边界也比较明确：
+
+- 会切换：限流、超时、网络连接错误、服务端错误。
+- 不切换：API key（接口密钥）错误、模型名错误、参数不兼容等配置问题。
+- 切换后会更新当前 active provider（活跃模型适配层），runtime（运行时）读取到的 `context_window` 也跟随当前活跃模型。
+
+这样的设计把“模型可用性恢复”收敛在 fallback（故障切换）里；不同任务使用哪个模型由用户在默认模型和备用模型配置中显式决定。
 
 ---
 
@@ -577,5 +611,5 @@ Prompt（提示词）模板在 `cli/prompt_templates.py`，用于更结构化的
 | 记忆克制 | 只沉淀稳定偏好和决策逻辑，不把临时行情写成长记忆 |
 | 任务可拆 | research（研究）/ analysis（分析）/ trading（交易）sub-agent 用工具代理隔离能力边界 |
 | 运行可追溯 | scratchpad（运行追踪）+ chat log（聊天日志）+ source_ref（来源引用）支撑问题复盘 |
-| Provider（模型适配层）无关 | Claude / OpenAI-compatible（OpenAI 兼容接口）/ Gemini / fallback（故障切换）/ routing（模型路由）都收敛到同一接口 |
+| Provider（模型适配层）无关 | Claude / OpenAI-compatible（OpenAI 兼容接口）/ Gemini / fallback（故障切换）都收敛到同一接口 |
 | 失败可恢复 | 超时、fallback（故障切换）、retry（纠偏重试）、doom-loop（死循环）中止和后台任务状态共同兜底 |
