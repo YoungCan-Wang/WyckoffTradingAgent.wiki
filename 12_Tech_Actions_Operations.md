@@ -6,9 +6,24 @@
 
 ---
 
+## 术语速查
+
+| 英文术语 | 中文释义 |
+|---|---|
+| Workflow | GitHub 自动任务，一组按计划或手动触发的步骤 |
+| UTC cron | UTC 时区定时表达式，GitHub Actions 用它决定触发时间 |
+| Secret | 密钥变量，用来存 API Key、Webhook 等敏感配置 |
+| Variable | 普通配置变量，不适合放密钥 |
+| Dry run | 试运行，只验证流程和输入，不执行真实副作用 |
+| Artifact | 运行产物，Actions 结束后可下载的日志或报告 |
+| Step | 工作流里的单个执行步骤 |
+| Job | 工作流里的一组步骤，可独立运行 |
+
+---
+
 ## 1. 核心定时任务
 
-| 任务 | 北京时间 | UTC cron | 主脚本 |
+| 任务 | 北京时间 | UTC cron（UTC 定时表达式） | 主脚本 |
 |------|---------|----------|--------|
 | Wyckoff Funnel | 周一-周五 18:25 | `25 10 * * 1-5` | `scripts/daily_job.py` |
 | Signal Feedback | 周一-周五 23:30 | `30 15 * * 1-5` | `scripts/signal_feedback_job.py` |
@@ -36,11 +51,11 @@ sequenceDiagram
 
 ---
 
-## 2. Secrets 配置
+## 2. Secrets（密钥变量）配置
 
 ### 必需
 
-| Secret | 用途 |
+| Secret（密钥变量） | 用途 |
 |--------|------|
 | `FEISHU_WEBHOOK_URL` | 飞书推送 |
 | `GEMINI_API_KEY` | AI 研报模型 |
@@ -49,28 +64,28 @@ sequenceDiagram
 
 ### 可选
 
-| Secret | 用途 |
+| Secret（密钥变量） | 用途 |
 |--------|------|
 | `SUPABASE_URL` / `SUPABASE_SERVICE_ROLE_KEY` / `SUPABASE_USER_ID` | 云端持仓同步 |
 | `TG_BOT_TOKEN` / `TG_CHAT_ID` | Telegram 推送 |
-| `RAG_SEMANTIC_PROVIDER` / `RAG_SEMANTIC_API_KEY` / `RAG_SEMANTIC_MODEL` / `RAG_SEMANTIC_BASE_URL` | RAG 防雷的可选语义否决模型；默认新闻检索走 akshare，无需额外 key |
+| `RAG_SEMANTIC_PROVIDER` / `RAG_SEMANTIC_API_KEY` / `RAG_SEMANTIC_MODEL` / `RAG_SEMANTIC_BASE_URL` | RAG（检索增强生成）防雷的可选语义否决模型；默认新闻检索走 akshare，无需额外 key |
 | `OPENAI_API_KEY` 或其它 `*_API_KEY` / `*_MODEL` / `*_BASE_URL` | 兼容 OpenAI 协议的备用模型 |
 
 注意：Actions 通过 Secrets 注入环境变量，和本地 `.env` 文件无关。
 
-### Variables 配置
+### Variables（普通配置变量）配置
 
-| Variable | 推荐值 | 用途 |
+| Variable（普通配置变量） | 推荐值 | 用途 |
 |----------|--------|------|
 | `FUNNEL_DYNAMIC_POLICY` | `shadow` | 控制动态策略：`off` 静态、`shadow` 旁路观察、`on` 正式生效。 |
 
-`FUNNEL_DYNAMIC_POLICY` 不是密钥，优先放 GitHub Variables；workflow 也兼容同名 Secret。
+`FUNNEL_DYNAMIC_POLICY` 不是密钥，优先放 GitHub Variables（GitHub 普通配置变量）；workflow（GitHub 自动任务）也兼容同名 Secret（密钥变量）。
 
 ---
 
 ## 3. 常见故障和排查
 
-### Secret 缺失或过期
+### Secret（密钥变量）缺失或过期
 
 **日志特征**：`配置缺失: ...` 或模型调用返回 401
 
@@ -92,7 +107,7 @@ sequenceDiagram
 
 ### 回测快照缺失
 
-**日志特征**：`snapshot missing file: .../hist_full.csv.gz`
+**日志特征**：`snapshot missing file: .../hist_full.csv.gz`（快照文件缺失）
 
 **原因**：Phase 1 的 `upload-artifact` 路径和 Phase 2 的 `download-artifact` 路径不一致。
 
@@ -122,6 +137,6 @@ sequenceDiagram
 
 ## 4. 运维建议
 
-- 改完策略参数后，先手动触发一次 workflow 做 dry run
-- 关注 Actions 页面的 Artifacts 输出，回测结果会存在那里
-- 关键版本变更后，固定 snapshot 跑一轮回测确认效果
+- 改完策略参数后，先手动触发一次 workflow（GitHub 自动任务）做 dry run（试运行）
+- 关注 Actions 页面的 Artifacts（运行产物）输出，回测结果会存在那里
+- 关键版本变更后，固定 snapshot（快照）跑一轮回测确认效果

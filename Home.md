@@ -4,6 +4,8 @@
 
 本 Wiki 是项目的**方法论解释层**：它解释系统为什么这样设计、背后的交易逻辑是什么，以及哪些规则不能被 AI 推荐和短期收益带偏。
 
+阅读约定：页面里出现关键英文术语时，尽量采用 `英文（中文释义）` 的形式；如果遇到未解释的缩写，优先查主仓库 [GLOSSARY.md](https://github.com/YoungCan-Wang/WyckoffTradingAgent/blob/main/GLOSSARY.md)。
+
 如果你要查安装、配置、接口、数据表或术语定义，请优先看主仓库文档：
 
 | 问题 | 去哪里看 |
@@ -65,8 +67,8 @@
 ### 技术实现
 
 9. [系统架构总览](09_Tech_Architecture) — 定时管线 + 三条 Agent 交互栈的全局视图
-10. [AI 集成策略](10_Tech_LLM_RAG_Integration) — 为什么不直接喂 K 线给大模型，以及 RAG 防雷机制
-11. [Agent 设计专题](11_Tech_Agent_Design) — 流式输出、工具注册、上下文压缩、记忆系统、ReAct Loop、后台任务、Skills、Provider 抽象
+10. [AI 集成策略](10_Tech_LLM_RAG_Integration) — 为什么不直接喂 K 线给大模型，以及 RAG（检索增强生成）防雷机制
+11. [Agent 设计专题](11_Tech_Agent_Design) — 流式输出、工具注册、上下文压缩、记忆系统、ReAct Loop（推理-行动循环）、后台任务、Skills（技能模板）、Provider（模型适配层）抽象
 12. [GitHub Actions 运维](12_Tech_Actions_Operations) — 定时任务排障、信号反馈闭环和动态策略开关
 13. [Python 工程实践](13_Tech_Python_Engineering) — 类型注解、IO/计算分离、向量化等设计原则
 
