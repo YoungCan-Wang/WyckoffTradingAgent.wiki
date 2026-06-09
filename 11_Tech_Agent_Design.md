@@ -319,10 +319,18 @@ CLI（命令行）当前注册 19 个工具：
 
 * **上下文窗口推断 (Context Window)**：优先读取用户通过 `wyckoff model cost` 显式配置的窗口值。若未配置，则通过 `infer_context_window()` 按模型名称映射默认窗口大小（如 Claude 为 200K、Gemini 为 1M、DeepSeek 为 64K）。
 * **安全垫预留公式 (Reserve Budget)**：
-  $$\text{Reserve} = \min\left(\max(16384, \text{ContextWindow} \times 25\%), \frac{\text{ContextWindow}}{2}\right)$$
-  对主流 64K 窗口模型（如 DeepSeek），系统预留 $16,384$ 字符作为安全缓冲区（用于存放 System Prompt、Tool Schema、最新的 Tool Result 临时突发等），保证系统运行稳定。
-* **判定条件**：
-  估算整个 `messages` 队列的 Token 大小（由 `estimate_tokens()` 执行，非中文按 `len/3`，中文按 `len/2` 并计入 Tool Calls JSON 参数体长度）。当估算大小超过 $\text{ContextWindow} - \text{Reserve}$ 时，即触发压缩管线。
+  安全垫的设立是为了给大模型的**回复内容、系统提示词、工具定义以及下一轮工具调用的临时返回数据**预留出充足的空白空间。如果把上下文塞到 100% 满才压缩，大模型将直接因为“没有空间说话”而报错中断。
+  
+  安全垫的估算公式（使用 `0.25` 代替 `%` 符号以避免 GitHub 渲染解析报错）：
+  $$\text{Reserve} = \min\left(\max(16384, \text{ContextWindow} \times 0.25), \frac{\text{ContextWindow}}{2}\right)$$
+  
+  **通俗理解这个公式**：
+  1. 我们期望在上下文窗口中，**预留 25%** 的空间不放历史记录。
+  2. 但为了防止小窗口模型的 25% 空间太少，系统规定了安全垫的**硬性最低保底值为 16,384 字符**。
+  3. 为了防止极大型窗口模型（如 Gemini 的 1M 窗口）预留的 25% 空间过大造成浪费，安全垫的**最高上限不超过窗口大小的一半**。
+
+* **压缩触发条件 (Compaction Trigger)**：
+  系统使用 `estimate_tokens()` 实时估算当前整个对话队列占用的空间。一旦当前对话体积超过了 **“触发阈值（$\text{ContextWindow} - \text{Reserve}$）”**，系统就会判定“空间不够了”，立刻启动上下文压缩管线。
 
 | 模型类别 | 窗口容量 (Context Window) | 预留缓冲 (Reserve) | 压缩触发阈值 (Threshold) |
 |---|---:|---:|---:|
