@@ -200,11 +200,17 @@ Provider（模型适配层）的职责是把不同模型 SDK（软件开发工�
 - `tool_calls`：标准化为 `{"id", "name", "args"}`。
 - `usage`：输入/输出 token（模型令牌），以及可用时的 cache read/write token（缓存读写令牌）。
 
+### 滑动提示词缓存 (Sliding Prompt Caching)
+为了降低 API 输入开销并减少时延，Claude Provider (`cli/providers/claude.py`) 支持了 Claude-style 的滑动 Prompt 缓存机制：
+1. **System Prompt 缓存化**：系统指令被转化为 Block 列表格式，并标记 `"cache_control": {"type": "ephemeral"}`，作为缓存的“静态基底”。
+2. **尾部消息滑动缓存**：开启缓存时，自动在对话历史 messages 的最后一条 user 消息末尾注入 `cache_control`，确保长上下文以“滑动前缀”的形式持续命中缓存。
+3. **Beta Header 注入**：启用 `prompt-caching-2024-07-31` 协议头激活缓存作用域，实现与 Claude 官方同等级的计费减免。
+
 当前 CLI（命令行）主要 provider（模型适配层）：
 
 | Provider（模型适配层） | 文件 | 说明 |
 |---|---|---|
-| Claude | `cli/providers/claude.py` | Claude tool_use / tool_result 双向转换 |
+| Claude | `cli/providers/claude.py` | Claude tool_use / tool_result 双向转换及滑动 Prompt 缓存 |
 | OpenAI-compatible（OpenAI 兼容接口） | `cli/providers/openai.py` | OpenAI、DeepSeek、Qwen、Kimi 等兼容端点 |
 | Gemini | `cli/providers/gemini.py` | Gemini function calling 适配 |
 | Fallback（故障切换） | `cli/providers/fallback.py` | 限流、超时、服务端错误时切换备用 provider（模型适配层） |
@@ -258,6 +264,11 @@ CLI（命令行）当前注册 19 个工具：
 当前高风险确认工具：
 
 `update_portfolio`、`exec_command`、`write_file`
+
+### 高风险二次确认与 `ask_user`
+为了防止模型越权执行高风险工具，系统设计了**双重确认拦截机制**：
+1. **静默拦截**：若 `requires_approval=True` 且未配置 confirm 回调时，`ToolRegistry` 会直接阻断调用，告知模型必须先调用 `ask_user` 解释风险并获取同意。
+2. **上下文确认检索**：`ToolRegistry.execute` 会在每轮调用前扫描 `messages` 对话历史。只有当在历史中检索到由 `ask_user` 返回的“用户同意”（如 "确认"、"继续"、"yes"、"allow"）时，该高风险工具才会被放行执行。这有效防止了模型跳过询问直接操作真实仓位。
 
 当前后台工具：
 
@@ -441,7 +452,12 @@ flowchart TD
     D --> G["on_complete 完成回调注入通知"]
 ```
 
-任务内部可通过 `cli.progress` 上报 stage（阶段）、detail（细节）、progress（进度）。TUI 顶部的 `BackgroundTaskPanel`（后台任务面板）展示活跃任务，用户可以继续提问；任务完成后会通过 callback（回调函数）通知当前会话。
+任务内部可通过 `cli.progress` 上报 stage（阶段）、detail（细节）、progress（进度）。TUI 顶部的 `BackgroundTaskPanel`（后台任务面板）展示活跃任务，用户可以继续提问。
+
+### 结构化系统通知 (`[SYSTEM NOTIFICATION]`)
+后台任务运行完毕后，系统通过注入 `[SYSTEM NOTIFICATION]` 的方式唤醒并驱动 Agent Loop：
+* **通知格式**：任务的执行报告会被格式化为类似 `[SYSTEM NOTIFICATION - NOT USER INPUT]\n<task-notification>\n...\n</task-notification>` 的结构注入到会话历史中。
+* **规避幻觉**：这种前缀和 XML 标签可明确告知模型该内容并非来自用户的即时输入，防止模型产生角色幻觉（如误以为是用户在发问），从而让模型能够自然地在对话中总结后台任务的产出并主动汇报用户。
 
 ---
 
@@ -544,6 +560,11 @@ MCP（模型上下文协议）会从环境变量或本地 CLI（命令行）登�
 ## 12. Skills（技能模板）与 Prompt（提示词）模板
 
 Skills（技能模板）在 `cli/skills.py`，本质是“预设 user message（用户消息）模板”，执行后仍走完整 CLI Agent Runtime（命令行智能体运行时）。
+
+### 技能延迟加载 (Skills Lazy Loading)
+为了控制初始 System Prompt 的体积，避免模型因信息过载而分心，同时也为了最大化 Prompt Caching 的命中率，Wyckoff Agent 采用了**技能延迟加载（Lazy Loading）**的设计：
+1. **Skills 列表动态注入**：在每次 `AgentRuntime.run_stream` 启动时，系统只会把已加载的内置与用户自定义 Skills 的**名称和简短描述**以 `<system-reminder>` 块的形式注入到系统提示词底部。
+2. **`execute_skill` 延迟展开**：完整的 Skill 指令 Markdown 不会预置入 Context。当模型判定用户意图匹配某个 Skill（如 `/checkup`）时，它会主动调用 `execute_skill` 工具。此时，系统读取 Skill 对应文件的详细 instructions，并作为 `tool_result` 结果在下一轮返回给模型。这不仅节约了海量的前期输入 Token，还极大地加快了冷启动响应速度。
 
 内置 Skills：
 
