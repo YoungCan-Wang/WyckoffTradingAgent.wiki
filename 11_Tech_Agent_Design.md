@@ -201,10 +201,44 @@ Provider（模型适配层）的职责是把不同模型 SDK（软件开发工�
 - `usage`：输入/输出 token（模型令牌），以及可用时的 cache read/write token（缓存读写令牌）。
 
 ### 滑动提示词缓存 (Sliding Prompt Caching)
-为了降低 API 输入开销并减少时延，Claude Provider (`cli/providers/claude.py`) 支持了 Claude-style 的滑动 Prompt 缓存机制：
-1. **System Prompt 缓存化**：系统指令被转化为 Block 列表格式，并标记 `"cache_control": {"type": "ephemeral"}`，作为缓存的“静态基底”。
-2. **尾部消息滑动缓存**：开启缓存时，自动在对话历史 messages 的最后一条 user 消息末尾注入 `cache_control`，确保长上下文以“滑动前缀”的形式持续命中缓存。
-3. **Beta Header 注入**：启用 `prompt-caching-2024-07-31` 协议头激活缓存作用域，实现与 Claude 官方同等级的计费减免。
+
+为了降低 API 的输入（Input）开销，缩短首字响应延迟（TTFT），Claude Provider (`cli/providers/claude.py`) 实现了高度精准的滑动 Prompt 缓存（Prompt Caching）机制。
+
+#### 1. 缓存生命周期与工作机制
+* **静态基底缓存 (Static System Prompt Caching)**：系统提示词作为前置静态上下文，被包装为 Block 格式并标记 `"cache_control": {"type": "ephemeral"}`。由于系统提示词在整个会话中保持不变，它构成了缓存的稳定起点。
+* **滑动边界推进 (Sliding Boundary Promotion)**：在每次向 Claude 发起 API 请求时，系统自动识别当前消息序列的**最后一条消息**，并在其最后一个 Content Block 上附加 `"cache_control": {"type": "ephemeral"}`。
+  * 随着对话轮次的不断累加，这个缓存控制标记会随最后一轮消息**向后滑动推进**。
+  * 这种设计使 LLM 服务端能够缓存当前轮次之前 100% 的历史会话内容。后续对话发起时，只需计算并写入最新一轮增量消息的 Token，前序的几万 Token 均可通过缓存读取，最高可减免 **90% 的输入 Token 计费**并大幅降低时延。
+
+#### 2. 统一消息协议的缓存适配
+在底层消息格式构建函数 `_build_messages()` 中，系统根据消息角色 (`role`) 分别实现了细粒度的缓存注入：
+* **用户消息 (User)**：将文本内容包装为 Block 列表，在 `text` 块上注入缓存控制标记：
+  ```python
+  {
+      "role": "user",
+      "content": [{"type": "text", "text": msg["content"], "cache_control": {"type": "ephemeral"}}]
+  }
+  ```
+* **助手消息 (Assistant)**：合并 `content` 中的文本块与 `tool_use` 块，在最后一个内容 Block 上追加缓存标记：
+  ```python
+  content[-1]["cache_control"] = {"type": "ephemeral"}
+  ```
+* **工具返回结果 (Tool)**：在转换后的 `tool_result` 内容 Block 上附加缓存标记：
+  ```python
+  content_block = {
+      "type": "tool_result",
+      "tool_use_id": msg.get("tool_call_id", ""),
+      "content": result,
+  }
+  content_block["cache_control"] = {"type": "ephemeral"}
+  ```
+
+#### 3. 缓存命中指标的度量收集
+在流式响应解析 `chat_stream()` 中，系统通过监听 Claude SDK 的 `message_start` 事件，从其 `usage` 元数据字段中精准提取缓存相关的计数指标：
+* **`cache_read_input_tokens` (缓存读取命中数)**：代表成功从服务端缓存中直接复用的 Token 数量（费率极低）。
+* **`cache_creation_input_tokens` (缓存创建写入数)**：代表本轮新增写入缓存的 Token 数量（费率等同于普通输入 Token）。
+
+这些指标被统一包装在返回的 `usage` 信息中并同步更新至 TUI 状态栏，为用户提供直观的成本控制和延迟优化统计反馈。
 
 当前 CLI（命令行）主要 provider（模型适配层）：
 
