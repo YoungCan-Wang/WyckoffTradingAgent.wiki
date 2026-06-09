@@ -310,66 +310,83 @@ CLI（命令行）当前注册 19 个工具：
 
 ---
 
-## 4. 上下文管理与压缩
+## 4. 上下文管理与压缩 (Context Compaction)
 
-上下文压缩逻辑在 `cli/compaction.py`，TUI（终端图形界面）和 headless runtime（无界面运行时）共用。
+上下文压缩逻辑实现在 [compaction.py](file:///Users/youngcan/stock/Wyckoff-Analysis/cli/compaction.py)，由终端 TUI 和无界面运行时（Headless Runtime）共用。其主要任务是在对话不断延长、Token 即将溢出时，自动压缩历史对话，并在不破坏最新工具调用上下文的同时释放上下文空间。
 
-触发规则：
+### 4.1 触发判定与阈值计算 (Trigger & Threshold)
+为了防止多轮 ReAct 循环或大型工具数据爆发（Burst）时瞬间撑爆上下文，系统采用了保守的**动态预留安全垫（Safety Reserve）**策略：
 
-- context window（上下文窗口）优先来自用户配置的 `context_window`，也就是 `wyckoff model cost <id> --context-window N` 保存的值。
-- 未配置时，根据模型名在 `cli/model_metadata.py::infer_context_window()` 中做本地推断，例如 Claude 200K、Gemini 2 1M、OpenAI/GPT 常见 128K、DeepSeek 64K。
-- 未知模型统一按 64K context window（上下文窗口）处理。
-- `COMPACT_RESERVE_RATIO = 0.25` 的含义是**预留 25% 上下文作为 safety reserve（安全缓冲）**，不是“已使用 25% 就压缩”。压缩阈值是 `context_window - reserve`。
-- 预留安全缓冲是为了给 system prompt（系统提示词）、tool schema（工具定义）、后续 tool message（工具消息）、retry message（纠偏消息）和最终输出留空间。工具型对话可能突然追加大结果，token（令牌）估算也有误差，等到窗口快满再压缩更容易导致请求失败或延迟上升。
-- 最近上下文按 token budget（令牌预算）保留，默认最多保留 20K token（模型令牌），最少保留 4K token（模型令牌），并保证至少 4 条消息；这里的 4 条只是最低保底，实际会优先按最近 token（模型令牌）预算保留更多上下文。
-- tail（尾部消息）边界不会从 `tool` 消息开始；如果 tail 中有 `tool_call_id`（工具调用编号），会向前扩展，把对应 assistant tool call（助手工具调用）一并纳入，避免孤儿工具结果。
+* **上下文窗口推断 (Context Window)**：优先读取用户通过 `wyckoff model cost` 显式配置的窗口值。若未配置，则通过 `infer_context_window()` 按模型名称映射默认窗口大小（如 Claude 为 200K、Gemini 为 1M、DeepSeek 为 64K）。
+* **安全垫预留公式 (Reserve Budget)**：
+  $$\text{Reserve} = \min\left(\max(16384, \text{ContextWindow} \times 25\%), \frac{\text{ContextWindow}}{2}\right)$$
+  对主流 64K 窗口模型（如 DeepSeek），系统预留 $16,384$ 字符作为安全缓冲区（用于存放 System Prompt、Tool Schema、最新的 Tool Result 临时突发等），保证系统运行稳定。
+* **判定条件**：
+  估算整个 `messages` 队列的 Token 大小（由 `estimate_tokens()` 执行，非中文按 `len/3`，中文按 `len/2` 并计入 Tool Calls JSON 参数体长度）。当估算大小超过 $\text{ContextWindow} - \text{Reserve}$ 时，即触发压缩管线。
 
-当前阈值公式：
-
-```text
-reserve = min(max(16_384, context_window * 25%), context_window / 2)
-threshold = context_window - reserve
-```
-
-| 模型/来源 | Context Window（上下文窗口） | 预留缓冲 | 压缩阈值 |
+| 模型类别 | 窗口容量 (Context Window) | 预留缓冲 (Reserve) | 压缩触发阈值 (Threshold) |
 |---|---:|---:|---:|
-| DeepSeek | 64K | 16.4K | 47.6K |
-| GPT / OpenAI-compatible（OpenAI 兼容接口）常见模型 | 128K | 32K | 96K |
-| Gemini 2 | 1M | 250K | 750K |
-| Claude | 200K | 50K | 150K |
-| 用户显式配置 | 以 `context_window` 为准 | 同一公式计算 | 同一公式计算 |
-| 未知模型 | 64K | 16.4K | 47.6K |
+| DeepSeek | 64K | 16.4K | **47.6K** |
+| GPT / 兼容端点常见模型 | 128K | 32K | **96K** |
+| Claude | 200K | 50K | **150K** |
+| Gemini 2 | 1M | 250K | **750K** |
 
-压缩流程：
+---
+
+### 4.2 双向切分与工具链依赖保护 (Split & Tail Alignment)
+压缩发生时，系统会将 `messages` 划分为陈旧头历史 `head` 与最新保留尾历史 `tail`：
+
+1. **Token 倒序扫描定位**：
+   系统调用 `find_tail_start_by_token_budget` 从最近的一条消息倒序向前扫描，累加 Token 长度，直到其大小满足保留预算 `keep_recent_tokens`（默认保留最近的 20K，至少保留 `TAIL_KEEP = 4` 轮）。
+2. **工具返回消息修正**：
+   如果切分出来的首条消息其 `role == "tool"`，系统会自动向前滑动移动指针，避免 tail 队列从中间截断工具结果。
+3. **前置工具调用追溯对齐 ([_expand_tail_for_tool_refs](file:///Users/youngcan/stock/Wyckoff-Analysis/cli/compaction.py#L290))**：
+   对于所有被划分在 `tail` 内部的 `tool` 返回消息，系统会检查其关联的 `tool_call_id`。如果发起该调用的 `assistant` 消息被分到了 `head`，系统会**强行向左拓宽 `tail` 的边界**，将该 `assistant` 消息拉入 `tail` 范围中。这彻底避免了“孤儿工具返回结果”导致的 API 语法协议报错。
+
+---
+
+### 4.3 压缩管线三大执行阶段 (Compaction Pipeline)
 
 ```mermaid
-flowchart LR
-    A["messages（消息）超阈值"] --> B["按 token budget（令牌预算）<br/>切 head/tail（头部/尾部）"]
-    B --> C["压缩前 memory flush（记忆刷写）"]
-    C --> D["工具结果智能摘要"]
-    D --> E["LLM（大语言模型）生成 500 字以内摘要"]
-    E --> F["[对话摘要] + 接续确认 + tail（尾部消息）"]
+flowchart TD
+    A["1. 检测到估算 Token 超出 Threshold"] --> B["2. 按 Token 预算倒序截出 tail"]
+    B --> C["3. 运行 _expand_tail_for_tool_refs 对齐工具链"]
+    C --> D["4. 对 head 执行 shrink_stale_tool_results 预剪裁"]
+    D --> E["5. 执行 flush_memory_before_compaction 提取事实入库"]
+    E --> F["6. 序列化 head 并调用 LLM 生成 500 字摘要"]
+    F --> G["7. 重组 messages：[对话摘要] + [接续助手消息] + tail"]
 ```
 
-工具结果不会粗暴截断：
+#### 阶段一：陈旧工具结果预裁剪 (In-place Pruning)
+在调用 LLM 执行总体摘要前，系统首先针对 `head` 内长度超过 `SHRINK_THRESHOLD` (800字符) 的旧轮次工具结果运行 `shrink_stale_tool_results()`：
+* 对 `analyze_stock` 这种海量实时 JSON，调用 `_summarize_tool_result()` 提取核心字段（代码、简称、健康状态分类、最新的 5 根日线数据），过滤其他详细调试字段。
+* 将大型 JSON 就地转化为 400-600 字符的简易摘要体，在送给 LLM 前先对 `head` 自身的 Token 长度进行清洗，大幅降低了摘要 LLM 的调用开销。
 
-- `analyze_stock` 保留 code（股票代码）、name（股票名称）、channel（通道）、phase（阶段）、trigger_signals（触发信号）、health（健康状态）等字段。
-- `portfolio` 保留 position_count（持仓数量）、free_cash（可用现金）、positions（持仓明细）或 diagnostics（诊断结果）。
-- 通用结果保留 error、message、status、code、name、result。
+#### 阶段二：压缩前记忆刷写 (Memory Flush)
+为避免在 LLM 生成大段摘要的过程中遗失用户的强个性化特征，在 `head` 消息彻底被截断前，调用 `flush_memory_before_compaction()`：
+* 提取 `head` 中属于 `user` / `assistant` 角色的对话片段。
+* 调用 LLM 并使用专属的 `_FLUSH_PROMPT`，专门提取用户的**稳定投资偏好、仓位/止损风险偏好、重点标的长期结论**。
+* 提取出的记录被当场写入本地 SQLite 的 `agent_memory` 数据库（归类为 `preference`），使其转化为长期记忆，脱离会话上下文的生命周期。
 
-每轮工具执行后，`shrink_stale_tool_results()` 会先压缩旧轮次的大 tool result（工具结果），保留最新一轮完整结果，减少多轮工具调用中的 token（模型令牌）污染。
+#### 阶段三：LLM 摘要生成与重组 (LLM Summarization & Assembly)
+* **序列化**：通过 `serialize_messages_for_compaction()` 将 `head` 转化为纯文本，并将工具交互转换为结构化标记（如 `[tool:analyze_stock] ...` ）。
+* **LLM 总结**：使用专属的 `COMPACTION_PROMPT` 总结，控制在 500 字以内，着重提取用户的意图、已完成的动作和股票关键结论。
+* **重组**：生成完毕后，原 `messages` 被完全替换为一条带 `[对话摘要]` 标题的首发 `user` 消息与一条接续的 `assistant` 消息，再无缝衔接上完全没有受损的 `tail` 队列。
 
-超大工具结果写回模型前还会经过 `cli/tool_results.py::format_tool_result_for_context()`；超过阈值的内容会落盘到 `~/.wyckoff/tool-results/`，上下文只保留引用、预览和结构化索引。
+```python
+# 压缩后最终 messages 结构
+messages = [
+    {"role": "user", "content": f"[对话摘要]\n{summary}"},
+    {"role": "assistant", "content": "好的，我已了解之前的对话上下文，请继续。"}
+] + tail
+```
 
-当前实际阈值：
+---
 
-| 常量 | 当前值 | 含义 |
-|---|---:|---|
-| `MAX_TOOL_RESULT_CHARS` | 50,000 | 单次工具结果超过 5 万字符就落盘 |
-| `PREVIEW_CHARS` | 2,000 | 上下文里保留的大结果预览长度 |
-| `SHRINK_THRESHOLD` | 800 | 旧轮次工具结果超过 800 字符会被二次压缩 |
-
-Web（网页端）也有上下文压缩，但它是 TypeScript（前端脚本语言）本地摘要：`prepareChatMessagesForModel()` 使用同样的“保留 safety reserve（安全缓冲）后再触发压缩”口径构造 `[读盘室对话摘要]`，不调用 CLI compactor（命令行压缩器），也不写入 CLI（命令行）记忆。
+### 4.4 前端/网页端轻量化摘要实现
+由于 Web 端（前端面板）没有常驻的 Python 运行时，它使用 TypeScript 实现了一套确定性的轻量化压缩方案：
+* 在 `prepareChatMessagesForModel()` 中，计算同样的安全预留缓冲并评估 Token。
+* 触发时，不再调用 LLM，而是直接由前端代码对历史消息中的股票代码、用户近期提问、Assistant 主要结论进行静态拼接，提取出一段确定性的 `[读盘室对话摘要]` 文本替换头部，同样实现了对 Token 窗口的保底控制。
 
 ---
 
