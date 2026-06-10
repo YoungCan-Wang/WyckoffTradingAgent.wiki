@@ -403,33 +403,7 @@ messages = [
 
 记忆系统在 `cli/memory.py`，只服务 CLI（命令行）/ TUI（终端图形界面）。
 
-目标是记住稳定、可复用的信息，而不是把每天行情和临时买卖事实都塞进长期记忆。
-
-自动抽取的 L1 原子记忆只有两类：
-
-- `[偏好]` → `preference`：投资风格、禁忌、操作习惯。
-- `[决策]` → `decision`：非显而易见的决策逻辑和原因。
-
-明确不抽取：
-
-- 具体买卖了哪只股票。
-- 临时调仓事实。
-- 当天市场状态。
-- 工具调用细节。
-
-分层记忆：
-
-| 层级 | 类型 | 生成方式 |
-|---|---|---|
-| L1 | `preference` / `decision` | 会话结束后从最近 40 条消息提取 |
-| L2 | `scenario` | L1 数量达到阈值后刷新可复用场景 |
-| L3 | `persona` | L1 数量达到阈值后刷新用户画像 |
-
-写入时机：
-
-1. TUI（终端图形界面）退出或保存时异步调用 `save_session_summary()`。
-2. 上下文压缩前调用 `flush_memory_before_compaction()`，避免旧上下文被摘要前丢失稳定偏好。
-3. 每次成功写入新 L1 后立即调用 `refresh_memory_layers()` 重新蒸馏 L2/L3。
+目标是记住稳定、可复用的信息，而不是把每天行情和临时买卖事实都塞进长期记忆。分三层存储，越高层越精炼：L1 是原子偏好/决策，L2 是可复用场景，L3 是用户画像。详细写入逻辑见 §5.1，召回逻辑见 §5.2，注入机制见 §5.3。
 
 ### 5.1 记忆写入与层级生成
 
@@ -507,7 +481,9 @@ flowchart TD
 | `scenario` | 20 条 | 超出后删最旧；90 天后清理 |
 | `persona` | 5 条 | 超出后删最旧；永久保留，不受 90 天限制 |
 
-召回流程：
+### 5.2 召回管道设计
+
+召回入口流程总览：
 
 ```mermaid
 flowchart TD
@@ -522,8 +498,6 @@ flowchart TD
     R --> P["Persona / Preference 置顶"]
     P --> I["注入 <relevant-memories>"]
 ```
-
-### 5.2 召回管道设计
 
 召回由 `build_memory_context()`（`cli/memory.py`）驱动，底层实现在 `search_memory_hybrid()`（`integrations/local_db.py`）。每次用户发送消息，系统同时启动三路独立检索管道，结果合并后经时间衰减加权排序。
 
@@ -702,8 +676,6 @@ system | u1 | a1 | u2 | a2 | ... | u(N-1) | a(N-1) | uN(还原后) | aN | uN+1+�
 **结论**：「用后擦除」的核心价值是**防止上下文无限膨胀**，同时把缓存 miss 的代价锁定在固定 1 条，不让脏历史随轮次扩散。缓存方面不是零损耗，但随对话增长趋近无影响。
 
 每条记忆保留 `source_ref=chat_log:<session_id>`（来源引用）。CLI（命令行）可用 `wyckoff memory trace <id>` 回看来源，避免长期摘要变成不可验证黑盒。
-
-容量控制在 `integrations/local_db.py`：`preference` 50 条、`persona` 5 条、`scenario` 20 条、`session` 50 条、`fact` 50 条、`stock_opinion` 30 条、`decision` 30 条、`market_view` 20 条。超出后按类型裁剪最旧记录；90 天以上的普通记忆会被清理，`preference` 和 `persona` 长期保留。
 
 ---
 
