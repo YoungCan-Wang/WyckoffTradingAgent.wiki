@@ -429,7 +429,83 @@ messages = [
 
 1. TUI（终端图形界面）退出或保存时异步调用 `save_session_summary()`。
 2. 上下文压缩前调用 `flush_memory_before_compaction()`，避免旧上下文被摘要前丢失稳定偏好。
-3. L1 记忆达到数量条件后调用 `refresh_memory_layers()` 生成 L2/L3。
+3. 每次成功写入新 L1 后立即调用 `refresh_memory_layers()` 重新蒸馏 L2/L3。
+
+### 5.1 记忆写入与层级生成
+
+#### L1 的生成：会话摘要提取
+
+对话结束或新开会话时，`save_session_summary()` 在后台线程异步执行。触发前先做三项前置检查，任一不满足则跳过：
+
+- 消息总数 ≥ 4 条
+- 本轮对话有工具调用（纯聊天不值得提取）
+- provider（模型适配层）已配置
+
+满足条件后，取最近 40 条消息（工具结果截断至 200 字），发给 LLM 用 `_SESSION_SUMMARY_PROMPT` 提取。Prompt 只允许输出两种格式：
+
+```
+[偏好] 用户不追涨，只做有成交量配合的 Wyckoff 形态
+[决策] 因板块轮动加速，缩短了宁德时代持仓周期
+```
+
+解析后按标签写入 SQLite：`[偏好]` → `preference`（L1），`[决策]` → `decision`（L1）。
+
+写入前还经过一道 **LLM 语义去重**：用 `_DEDUP_PROMPT` 把新内容和同类型已有的 10 条记忆一起发给 fallback model，判断是否语义重复（含义相同或高度相似）。重复则跳过写入，避免同一个偏好反复记录。
+
+#### L2 / L3 的生成：层级蒸馏
+
+每次成功写入至少一条新 L1，且非退出场景（退出时用 `skip_layers=True` 跳过以节省资源），就触发 `refresh_memory_layers()`：
+
+```python
+atoms = [m for m in get_recent_memories(limit=30)
+         if m.get("memory_type") in {"preference", "decision"}]
+
+if len(atoms) < 3:   # L1 不足 3 条，材料不够，跳过
+    return 0
+
+layered = _provider_text(provider, "\n".join(lines), _LAYER_REFRESH_PROMPT)
+```
+
+`_LAYER_REFRESH_PROMPT` 要求 LLM 基于所有 L1 归纳两类高层记忆，每类最多 3 条：
+
+```
+[画像] 中长线价值投资者，偏好新能源赛道龙头，单票仓位不超过 15%
+[场景] 板块轮动加速时缩短持仓周期，优先保留强势龙头
+```
+
+解析标签后写入：`[画像]` → `persona`（L3），`[场景]` → `scenario`（L2）。
+
+**关键设计**：L2/L3 不是"晋升"，而是**每次有新 L1 时把所有 L1 重新蒸馏一遍**，始终反映最新的整体偏好；旧的 L2/L3 被同内容去重或被容量上限清理替换。
+
+#### 完整生命周期
+
+```mermaid
+flowchart TD
+    A["对话结束 / 新会话"] --> B{"消息 ≥ 4 条\n且有工具调用"}
+    B -->|否| Z["跳过"]
+    B -->|是| C["取最近 40 条消息\n工具结果截断至 200 字"]
+    C --> D["LLM 提取\n[偏好] / [决策]"]
+    D --> E{"LLM 语义去重\n与已有 10 条对比"}
+    E -->|重复| Z
+    E -->|新内容| F["写入 SQLite\nL1 preference / decision"]
+    F --> G{"是否退出场景\nskip_layers"}
+    G -->|是| Z
+    G -->|否| H{"L1 总数 ≥ 3 条"}
+    H -->|否| Z
+    H -->|是| I["取最近 30 条 L1\n发给 LLM 蒸馏"]
+    I --> J["写入 SQLite"]
+    J --> K["L2 scenario\n可复用决策场景"]
+    J --> L3["L3 persona\n用户稳定画像"]
+```
+
+#### 容量上限与老化清理
+
+| 类型 | 上限 | 清理策略 |
+|---|---|---|
+| `preference` | 50 条 | 超出后删最旧；永不因时间衰减降权；90 天保留期豁免 |
+| `decision` | 30 条 | 超出后删最旧；90 天后被 `prune_memories` 清理 |
+| `scenario` | 20 条 | 超出后删最旧；90 天后清理 |
+| `persona` | 5 条 | 超出后删最旧；永久保留，不受 90 天限制 |
 
 召回流程：
 
@@ -447,7 +523,7 @@ flowchart TD
     P --> I["注入 <relevant-memories>"]
 ```
 
-### 5.1 召回管道设计
+### 5.2 召回管道设计
 
 召回由 `build_memory_context()`（`cli/memory.py`）驱动，底层实现在 `search_memory_hybrid()`（`integrations/local_db.py`）。每次用户发送消息，系统同时启动三路独立检索管道，结果合并后经时间衰减加权排序。
 
