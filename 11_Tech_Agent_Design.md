@@ -447,9 +447,95 @@ flowchart TD
     P --> I["注入 <relevant-memories>"]
 ```
 
+### 5.1 召回管道设计
+
+召回由 `build_memory_context()`（`cli/memory.py`）驱动，底层实现在 `search_memory_hybrid()`（`integrations/local_db.py`）。每次用户发送消息，系统同时启动三路独立检索管道，结果合并后经时间衰减加权排序。
+
+#### 三路检索管道
+
+**管道一：FTS5 全文检索（权重 1.0）**
+
+将用户原始消息直接提交给 SQLite FTS5 虚拟表：
+
+```sql
+SELECT m.*, bm25(agent_memory_fts) AS rank
+FROM agent_memory_fts fts
+JOIN agent_memory m ON m.id = fts.rowid
+WHERE agent_memory_fts MATCH '用户输入'
+ORDER BY rank
+```
+
+FTS5 内部对中文使用 **2-gram tokenizer**，将文本滑窗拆成相邻两字对（如"宁德时代"→"宁德"、"德时"、"时代"），建立倒排索引后用 **BM25** 排序。BM25 同时考虑词频（TF）和逆文档频率（IDF），比单纯 LIKE 匹配更精准，也能容忍部分字段不完整匹配。权重最高，是主力检索。
+
+**管道二：股票代码精确匹配（权重 0.85）**
+
+正则 `(?<!\d)(\d{6})(?!\d)` 从用户输入中抽取 6 位股票代码，然后对 `codes` 字段做 LIKE 匹配：
+
+```sql
+WHERE codes LIKE '%300750%'
+```
+
+代码命中说明这条记忆明确与当前股票相关，相关度高但不如全文匹配精细，故权重略低。
+
+**管道三：中文关键词 LIKE 匹配（权重 0.6）**
+
+`_extract_keywords()` 对用户输入做轻量分词：
+
+1. 正则 `[一-鿿]{2,4}` 抓出所有 2～4 字中文片段。
+2. 超过 2 字的片段按 2-gram 滑窗拆分（"建仓位置"→"建仓"+"仓位"+"位置"），提高短词召回率。
+3. 过滤停用词（"可以"、"现在"、"什么"等约 30 个高频虚词）。
+4. 去重，取前 5 个关键词。
+
+对每个关键词做 `content LIKE %keyword%`，多词 OR 合并查询，命中任意一词即得分。权重最低，用于兜底覆盖 FTS5 未建索引的边角情况。
+
+#### 结果合并：取最高分，不叠加
+
+```python
+candidates: dict[int, dict] = {}   # key = 记忆 id
+
+def _merge(items, source_weight):
+    for m in items:
+        if m["id"] not in candidates:
+            m["_score"] = source_weight
+            candidates[m["id"]] = m
+        else:
+            candidates[m["id"]]["_score"] = max(已有分, source_weight)
+```
+
+同一条记忆被多个管道命中，得分取三者中的最大值，不叠加。这样避免"被多个低质量管道重复命中的普通记忆"压过"只被 FTS5 精准命中的高质量记忆"。
+
+#### 时间衰减（半衰期 30 天）
+
+所有候选记忆都乘以时间衰减系数：
+
+$$\text{final\_score} = \text{base\_score} \times 2^{-\frac{\text{age\_days}}{30}}$$
+
+| 记忆年龄 | 衰减系数 | 举例（基础分 1.0） |
+|---|---|---|
+| 0 天 | 1.00 | 1.00 |
+| 30 天 | 0.50 | 0.50 |
+| 60 天 | 0.25 | 0.25 |
+| 90 天 | 0.125 | 0.125 |
+
+**例外**：`preference`（投资偏好）和 `persona`（用户画像）类型的记忆衰减系数固定为 1.0，即永不因时间久远而降权。用户"不追涨"的风格偏好不会因为三个月前写入就被遗忘。
+
+#### Persona / Preference 无条件置顶
+
+`persona`（L3）和 `preference`（L1）还额外走一条旁路，不参与 hybrid search 的分数竞争，直接按时间取最新的（persona 取 1 条，preference 取 5 条），在最终组装时强制排在最前：
+
+```
+# 用户画像（persona + preference，置顶）
+# 相关场景（scenario，hybrid search 命中，最多 3 条）
+# 历史记忆（decision 等，hybrid search 命中）
+```
+
+#### 总量控制
+
+全部内容组装后经 `_budget_recall_lines()` 做 token 预算截断：每条记忆不超过 200 字符，所有召回内容合计不超过 1200 字符。超出时从末尾截断，保证注入体积不会对上下文窗口造成压力。
+
 注入格式通过 `prepend_memory_context()` 把召回记忆包在 `<relevant-memories>`（相关记忆）中，再把当前用户消息包在 `<current-user-message>`（当前用户消息）中。这样模型可以参考长期偏好，但不会把记忆误当成当前任务进度。
 
-### 5.1 记忆注入机制与缓存命中
+### 5.2 记忆注入机制与缓存命中
 
 记忆召回的注入采用**瞬态注入（Transient Injection）**模式：注入→发送→还原，只活在当前轮，不污染历史消息。
 
