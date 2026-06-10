@@ -449,6 +449,80 @@ flowchart TD
 
 注入格式通过 `prepend_memory_context()` 把召回记忆包在 `<relevant-memories>`（相关记忆）中，再把当前用户消息包在 `<current-user-message>`（当前用户消息）中。这样模型可以参考长期偏好，但不会把记忆误当成当前任务进度。
 
+### 5.1 记忆注入机制与缓存命中
+
+记忆召回的注入采用**瞬态注入（Transient Injection）**模式：注入→发送→还原，只活在当前轮，不污染历史消息。
+
+#### 完整三步流程
+
+**第一步：构建并暂存（`_send_message`，`tui.py`）**
+
+用户发出消息后，先调用 `build_memory_context(text)` 做 hybrid search 召回记忆，结果暂存在私有字段 `_memory_context` 里，此时 `messages[-1]["content"]` 仍是原始用户输入：
+
+```python
+user_message = {"role": "user", "content": text}
+if mem_ctx:
+    user_message["_memory_context"] = mem_ctx  # 暂存，不直接污染 content
+self._messages.append(user_message)
+```
+
+**第二步：发送前注入（`_prepare_turn_memory_context`，`tui.py`）**
+
+`_run_agent()` 启动时立即调用，把记忆从 `_memory_context` 弹出并 prepend 到 `content` 前，原始文本备份到 `_raw_content`：
+
+```python
+self._messages[turn_index]["_raw_content"] = user_text          # 备份原文
+self._messages[turn_index]["content"] = prepend_memory_context(user_text, memory_context)
+```
+
+实际发给模型的 `content` 格式如下：
+
+```xml
+<relevant-memories>
+以下是当前对话召回的相关记忆，不代表当前任务进程，仅作为参考：
+
+# 用户画像
+- [persona] 中长线价值投资者，偏好新能源赛道龙头
+- [preference] 单票仓位不超过总资产 15%
+
+# 相关场景
+- [scenario] 2025-04-10 | 300750 | Wyckoff Phase C，Spring 但量能不足
+
+# 历史记忆
+- [decision] 2025-05-20 | 300750 | ¥185 止损清仓，跌破 Spring 支撑位
+</relevant-memories>
+
+<current-user-message>
+宁德时代现在可以建仓吗
+</current-user-message>
+```
+
+**第三步：回复后还原（`_restore_turn_user_message`，`tui.py`）**
+
+模型回复结束后，把 `content` 从注入版本恢复为原始用户输入：
+
+```python
+msg["content"] = msg.pop("_raw_content")   # 擦除注入，还原原文
+```
+
+#### 为什么不注入到 System Prompt？
+
+| 方案 | 问题 |
+|---|---|
+| 改 System Prompt | 记忆持续占用所有后续轮次 token；每轮重建 system prompt 会破坏静态基底缓存 |
+| **Prepend 到当前轮 user message（当前实现）** ✅ | 只影响当前轮；用后擦除；记忆与当前问题绑定，模型关联度更高 |
+
+#### 与 Prompt Caching 的关系
+
+Section 2 描述的**滑动提示词缓存**依赖前缀稳定性：从 `system` 到倒数第二轮的全部历史必须与上一次请求完全一致，才能命中缓存。
+
+| 策略 | 历史消息是否稳定 | 缓存命中范围 | 效果 |
+|---|---|---|---|
+| 不还原（记忆残留在历史里） | ❌ 每轮记忆文本都不同 | 只命中到记忆变化那轮之前 | 历史越长越贵 |
+| **瞬态注入 + 还原（当前实现）** ✅ | ✅ 历史消息是干净原文 | 命中到倒数第二轮（几乎全部历史） | 前序几万 token 走缓存价，最高省 90% |
+
+**结论**：「用后擦除」不只是防止上下文膨胀，更关键的是保护了**滑动前缀缓存的连续性**——让每一轮的记忆召回都是"零成本叠加"，而不是"每轮重算一次完整历史"。
+
 每条记忆保留 `source_ref=chat_log:<session_id>`（来源引用）。CLI（命令行）可用 `wyckoff memory trace <id>` 回看来源，避免长期摘要变成不可验证黑盒。
 
 容量控制在 `integrations/local_db.py`：`preference` 50 条、`persona` 5 条、`scenario` 20 条、`session` 50 条、`fact` 50 条、`stock_opinion` 30 条、`decision` 30 条、`market_view` 20 条。超出后按类型裁剪最旧记录；90 天以上的普通记忆会被清理，`preference` 和 `persona` 长期保留。
