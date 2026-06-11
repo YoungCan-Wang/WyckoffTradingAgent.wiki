@@ -558,7 +558,7 @@ def _merge(items, source_weight):
 
 所有候选记忆都乘以时间衰减系数：
 
-$$\text{final\_score} = \text{base\_score} \times 2^{-\frac{\text{age\_days}}{30}}$$
+$$\mathrm{finalScore} = \mathrm{baseScore} \times 2^{-\mathrm{ageDays}/30}$$
 
 | 记忆年龄 | 衰减系数 | 举例（基础分 1.0） |
 |---|---|---|
@@ -568,6 +568,20 @@ $$\text{final\_score} = \text{base\_score} \times 2^{-\frac{\text{age\_days}}{30
 | 90 天 | 0.125 | 0.125 |
 
 **例外**：`preference`（投资偏好）和 `persona`（用户画像）类型的记忆衰减系数固定为 1.0，即永不因时间久远而降权。用户"不追涨"的风格偏好不会因为三个月前写入就被遗忘。
+
+#### 阶段性观点与冲突记忆
+
+投资场景里有一类信息变化很快：今天认为黄金有避险价值，明天觉得黄金逻辑失效、科技主线更强，后天又认为白酒长期下跌后有修复机会。这类内容不能简单当成长期画像覆盖，也不能只保留最后一句，否则会丢失用户决策风格中的"切换条件"。
+
+当前实现采用**追加式记忆 + 当前轮召回**，而不是覆盖式记忆：
+
+1. **临时交易指令默认不沉淀**：`_SESSION_SUMMARY_PROMPT` 明确要求不要提取具体买卖事实、临时操作和当天市场状态。
+2. **阶段性判断优先落在 L1 `decision`**：如果用户表达的是"因为某个逻辑失效，所以从黄金切到科技"，这更像决策逻辑，而不是永久偏好。
+3. **稳定风格才进入 `preference` / `persona`**：例如"不追涨"、"重视止损"、"单票仓位不超过 15%"，才适合长期置顶。
+4. **旧判断不自动删除**：系统保留 `created_at` 和 `source_ref`，让模型看到用户观点变化的时间顺序，也能用 `wyckoff memory trace <id>` 回看来源。
+5. **召回只作为参考**：记忆被包在 `<relevant-memories>` 中，并声明"不代表当前任务进程，仅作为参考"，当前问题和工具实时数据仍然优先。
+
+因此，黄金、科技、白酒这类主线切换更适合作为阶段性 `decision` 或 L2 `scenario` 被召回，而不是永久 `persona`。当前系统能保留变化过程和来源证据，但还没有显式的 `superseded`（被新观点取代）状态；如果后续要更严格处理冲突，可以在 `agent_memory.metadata` 中增加 `topic_key`、`valid_until`、`superseded_by` 等字段，用于把同一主题下的旧观点标记为已被覆盖。
 
 #### Persona / Preference 无条件置顶
 
