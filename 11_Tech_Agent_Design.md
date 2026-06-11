@@ -802,11 +802,11 @@ Sub-agent（子智能体）基础设施在 `cli/sub_agents.py`，当前只有 CL
 
 三个内置角色：
 
-| Sub-agent（子智能体） | 职责 | 工具子集 |
-|---|---|---|
-| `research` | 数据收集、全市场扫描、信号、复盘、回测 | `search_stock_by_name`、`analyze_stock`、`get_market_overview`、`get_market_history`、`query_history`、`screen_stocks`、`run_backtest`、`check_background_tasks` |
-| `analysis` | 个股诊断、持仓体检、AI 研报 | `analyze_stock`、`portfolio`、`get_market_overview`、`get_market_history`、`generate_ai_report` |
-| `trading` | 去留决策、攻防指令、调仓执行 | `portfolio`、`update_portfolio`、`generate_strategy_decision`、`analyze_stock`、`get_market_overview`、`get_market_history` |
+| Sub-agent（子智能体） | 职责 | 超时 | 最大工具轮次 | 工具子集 |
+|---|---|---:|---:|---|
+| `research` | 数据收集、全市场扫描、信号、复盘、回测 | 240s | 8 | `search_stock_by_name`、`analyze_stock`、`get_market_overview`、`get_market_history`、`query_history`、`screen_stocks`、`run_backtest`、`check_background_tasks` |
+| `analysis` | 个股诊断、持仓体检、AI 研报 | 180s | 8 | `analyze_stock`、`portfolio`、`get_market_overview`、`get_market_history`、`generate_ai_report` |
+| `trading` | 去留决策、攻防指令、调仓执行 | 120s | 6 | `portfolio`、`update_portfolio`、`generate_strategy_decision`、`analyze_stock`、`get_market_overview`、`get_market_history` |
 
 主 Agent 通过 `delegate_to_research`、`delegate_to_analysis`、`delegate_to_trading` 调用子 Agent。
 
@@ -815,7 +815,28 @@ Sub-agent（子智能体）基础设施在 `cli/sub_agents.py`，当前只有 CL
 - `SubAgentToolProxy`（子智能体工具代理）只暴露允许的 schemas（工具定义），并在执行时拒绝越权工具。
 - 每个 sub-agent（子智能体）启动自己的 `AgentRuntime` mini loop（小型循环），使用独立 system prompt（系统提示词）和上下文。
 - 子 Agent 使用同一个 provider（模型适配层）和 ToolRegistry（工具注册表），所以能共享登录态、数据源和确认机制。
+- 子 Agent 有独立 deadline（总耗时上限）和 `max_tool_rounds`（最大工具轮次），防止一个委派任务长期占用主 Agent。
+- TUI 的取消信号会通过 `tool_context.cancel_check` 传给子 Agent；用户中断主任务时，子 Agent 也会返回 `cancelled`。
 - TUI（终端图形界面）通过 `tool_context.on_progress` 转发子 Agent（子智能体）的 `text_delta`、`tool_start`、`tool_result`、`done` 事件，以灰色斜体展示执行进度。
+
+子 Agent 的返回结果是结构化对象，而不是只有一段自然语言：
+
+```python
+{
+    "agent": "research",
+    "status": "completed | timeout | cancelled | error | empty",
+    "result": "...",
+    "usage": {"input_tokens": 0, "output_tokens": 0},
+    "elapsed": 12.3,
+    "rounds": 3,
+    "tool_calls": ["get_market_overview", "analyze_stock"],
+    "error": "",
+}
+```
+
+这里的 `timeout` 是子 Agent 自己的总 deadline 或模型流式空闲超时；`cancelled` 是用户主动中断；`error` 是执行异常。主 Agent 可以基于 `status` 决定继续追问、降级回答，还是提示用户重试。
+
+需要区分的是：子 Agent 不是后台 worker（后台工作进程）。`delegate_to_*` 本身是同步工具调用；如果子 Agent 内部调用 `screen_stocks`、`generate_ai_report`、`generate_strategy_decision`、`run_backtest` 这类 `background=True` 工具，这些长任务会被提交给 `BackgroundTaskManager` 并立即返回 `task_id`。子 Agent 不负责等待后台任务跑完，后续由主 Agent 通过 `check_background_tasks` 或系统通知继续衔接。
 
 这个设计把“主 Agent 负责路由、规划、预算和最终回答”和“子 Agent 专注单类任务”拆开，减少复杂投研任务把主会话上下文搅乱。
 
