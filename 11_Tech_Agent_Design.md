@@ -802,11 +802,11 @@ Sub-agent（子智能体）基础设施在 `cli/sub_agents.py`，当前只有 CL
 
 三个内置角色：
 
-| Sub-agent（子智能体） | 职责 | 超时 | 最大工具轮次 | 工具子集 |
-|---|---|---:|---:|---|
-| `research` | 数据收集、全市场扫描、信号、复盘、回测 | 240s | 8 | `search_stock_by_name`、`analyze_stock`、`get_market_overview`、`get_market_history`、`query_history`、`screen_stocks`、`run_backtest`、`check_background_tasks` |
-| `analysis` | 个股诊断、持仓体检、AI 研报 | 180s | 8 | `analyze_stock`、`portfolio`、`get_market_overview`、`get_market_history`、`generate_ai_report` |
-| `trading` | 去留决策、攻防指令、调仓执行 | 120s | 6 | `portfolio`、`update_portfolio`、`generate_strategy_decision`、`analyze_stock`、`get_market_overview`、`get_market_history` |
+| Sub-agent（子智能体） | 职责 | 超时 | 最大工具轮次 | 输入预算 | 输出预算 | 工具子集 |
+|---|---|---:|---:|---:|---:|---|
+| `research` | 数据收集、全市场扫描、信号、复盘、回测 | 240s | 8 | 24K token | 3000 chars | `search_stock_by_name`、`analyze_stock`、`get_market_overview`、`get_market_history`、`query_history`、`screen_stocks`、`run_backtest`、`check_background_tasks` |
+| `analysis` | 个股诊断、持仓体检、AI 研报 | 180s | 8 | 20K token | 2500 chars | `analyze_stock`、`portfolio`、`get_market_overview`、`get_market_history`、`generate_ai_report` |
+| `trading` | 去留决策、攻防指令、调仓执行 | 120s | 6 | 12K token | 1600 chars | `portfolio`、`update_portfolio`、`generate_strategy_decision`、`analyze_stock`、`get_market_overview`、`get_market_history` |
 
 主 Agent 通过 `delegate_to_research`、`delegate_to_analysis`、`delegate_to_trading` 调用子 Agent。
 
@@ -816,6 +816,8 @@ Sub-agent（子智能体）基础设施在 `cli/sub_agents.py`，当前只有 CL
 - 每个 sub-agent（子智能体）启动自己的 `AgentRuntime` mini loop（小型循环），使用独立 system prompt（系统提示词）和上下文。
 - 子 Agent 使用同一个 provider（模型适配层）和 ToolRegistry（工具注册表），所以能共享登录态、数据源和确认机制。
 - 子 Agent 有独立 deadline（总耗时上限）和 `max_tool_rounds`（最大工具轮次），防止一个委派任务长期占用主 Agent。
+- 子 Agent 有 `context_budget_tokens`（输入上下文预算）和 `result_budget_chars`（输出结果预算）：主 Agent 可以把较大的局部材料交给子 Agent 处理，但子 Agent 只向主 Agent 回传预算内的结论摘要。
+- 当传入 `context` 超过预算时，系统会确定性裁剪，只保留最近部分，并在上下文中加入“已按预算裁剪”的标记。这样子 Agent 能分担上下文压力，但不会变成无限上下文容器。
 - TUI 的取消信号会通过 `tool_context.cancel_check` 传给子 Agent；用户中断主任务时，子 Agent 也会返回 `cancelled`。
 - TUI（终端图形界面）通过 `tool_context.on_progress` 转发子 Agent（子智能体）的 `text_delta`、`tool_start`、`tool_result`、`done` 事件，以灰色斜体展示执行进度。
 
@@ -830,11 +832,20 @@ Sub-agent（子智能体）基础设施在 `cli/sub_agents.py`，当前只有 CL
     "elapsed": 12.3,
     "rounds": 3,
     "tool_calls": ["get_market_overview", "analyze_stock"],
+    "context_truncated": false,
+    "result_truncated": false,
     "error": "",
 }
 ```
 
 这里的 `timeout` 是子 Agent 自己的总 deadline 或模型流式空闲超时；`cancelled` 是用户主动中断；`error` 是执行异常。主 Agent 可以基于 `status` 决定继续追问、降级回答，还是提示用户重试。
+
+上下文分担的边界：
+
+- 主 Agent 保留用户最终目标、全局任务状态和高风险决策权。
+- 子 Agent 处理局部大上下文，例如多标的诊断、行情材料归纳、工具返回对比和阶段性证据整理。
+- 子 Agent 返回的是压缩后的局部结论，不把完整工具过程和大段原始材料重新塞回主 Agent。
+- 如果 `context_truncated=true` 或 `result_truncated=true`，主 Agent 应该把结论视为预算内摘要；需要精确字段时应重新调用工具或查看 scratchpad。
 
 需要区分的是：子 Agent 不是后台 worker（后台工作进程）。`delegate_to_*` 本身是同步工具调用；如果子 Agent 内部调用 `screen_stocks`、`generate_ai_report`、`generate_strategy_decision`、`run_backtest` 这类 `background=True` 工具，这些长任务会被提交给 `BackgroundTaskManager` 并立即返回 `task_id`。子 Agent 不负责等待后台任务跑完，后续由主 Agent 通过 `check_background_tasks` 或系统通知继续衔接。
 
