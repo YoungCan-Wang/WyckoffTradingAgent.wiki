@@ -800,13 +800,53 @@ flowchart TD
 
 Sub-agent（子智能体）基础设施在 `cli/sub_agents.py`，当前只有 CLI（命令行）/ TUI（终端图形界面）可用。
 
-三个内置角色：
+当前采用的是 **Supervisor / tool-calling subagents** 模式：主 Agent 保持会话控制权，把子 Agent 当作高阶工具调用；子 Agent 只负责局部任务，执行完成后把结构化结果交还给主 Agent。
 
-| Sub-agent（子智能体） | 职责 | 超时 | 最大工具轮次 | 输入预算 | 输出预算 | 工具子集 |
-|---|---|---:|---:|---:|---:|---|
-| `research` | 数据收集、全市场扫描、信号、复盘、回测 | 240s | 8 | 24K token | 3000 chars | `search_stock_by_name`、`analyze_stock`、`get_market_overview`、`get_market_history`、`query_history`、`screen_stocks`、`run_backtest`、`check_background_tasks` |
-| `analysis` | 个股诊断、持仓体检、AI 研报 | 180s | 8 | 20K token | 2500 chars | `analyze_stock`、`portfolio`、`get_market_overview`、`get_market_history`、`generate_ai_report` |
-| `trading` | 去留决策、攻防指令、调仓执行 | 120s | 6 | 12K token | 1600 chars | `portfolio`、`update_portfolio`、`generate_strategy_decision`、`analyze_stock`、`get_market_overview`、`get_market_history` |
+```mermaid
+flowchart TD
+    U["用户"] --> M["主 Agent / Supervisor"]
+    M --> T["普通工具"]
+    M --> R["delegate_to_research"]
+    M --> A["delegate_to_analysis"]
+    M --> D["delegate_to_trading"]
+
+    R --> RR["research mini runtime"]
+    A --> AR["analysis mini runtime"]
+    D --> DR["trading mini runtime"]
+
+    RR --> RP["SubAgentToolProxy<br/>研究工具白名单"]
+    AR --> AP["SubAgentToolProxy<br/>分析工具白名单"]
+    DR --> DP["SubAgentToolProxy<br/>交易工具白名单"]
+
+    RP --> ST["同步工具"]
+    AP --> ST
+    DP --> ST
+    RP --> BG["后台工具<br/>返回 task_id"]
+    AP --> BG
+    DP --> BG
+
+    RR --> RS["结构化结果<br/>status / usage / tool_calls"]
+    AR --> RS
+    DR --> RS
+    RS --> M
+    M --> U
+```
+
+这不是 handoff（交接控制权）：子 Agent 不接管后续对话。也不是 parallel workers（并发子 Agent 汇总）：当前没有同时启动多个子 Agent 再统一投票/汇总的编排器。
+
+三个内置角色的治理参数：
+
+| Sub-agent（子智能体） | 职责 | 超时 | 最大工具轮次 | 输入预算 | 输出预算 |
+|---|---|---:|---:|---:|---:|
+| `research` | 数据收集、全市场扫描、信号、复盘、回测 | 240s | 8 | 24K token | 3000 chars |
+| `analysis` | 个股诊断、持仓体检、AI 研报 | 180s | 8 | 20K token | 2500 chars |
+| `trading` | 去留决策、攻防指令、调仓执行 | 120s | 6 | 12K token | 1600 chars |
+
+工具白名单：
+
+- `research`：`search_stock_by_name`、`analyze_stock`、`get_market_overview`、`get_market_history`、`query_history`、`screen_stocks`、`run_backtest`、`check_background_tasks`
+- `analysis`：`analyze_stock`、`portfolio`、`get_market_overview`、`get_market_history`、`generate_ai_report`
+- `trading`：`portfolio`、`update_portfolio`、`generate_strategy_decision`、`analyze_stock`、`get_market_overview`、`get_market_history`
 
 主 Agent 通过 `delegate_to_research`、`delegate_to_analysis`、`delegate_to_trading` 调用子 Agent。
 
