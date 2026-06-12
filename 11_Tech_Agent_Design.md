@@ -446,16 +446,20 @@ messages = [
 
 #### L2 / L3 的生成：层级蒸馏
 
-每次成功写入至少一条新 L1，且非退出场景（退出时用 `skip_layers=True` 跳过以节省资源），就触发 `refresh_memory_layers()`：
+每次成功写入至少一条新 L1，且非退出场景（退出时用 `skip_layers=True` 跳过以节省资源），会尝试触发 `refresh_memory_layers()`。触发不等于一定调用 LLM，系统先做增量门控：
 
 ```python
-atoms = [m for m in get_recent_memories(limit=30)
-         if m.get("memory_type") in {"preference", "decision"}]
+atoms = get_recent_L1_preference_and_decision(limit=30)
 
-if len(atoms) < 3:   # L1 不足 3 条，材料不够，跳过
+if len(atoms) < 3:
     return 0
 
-layered = _provider_text(provider, "\n".join(lines), _LAYER_REFRESH_PROMPT)
+source_hash = hash(atoms)
+if source_hash 已经被 L2/L3 记录过:
+    return 0
+
+if 不是首次蒸馏 and 新增 L1 数量 < 3:
+    return 0
 ```
 
 `_LAYER_REFRESH_PROMPT` 要求 LLM 基于所有 L1 归纳两类高层记忆，每类最多 3 条：
@@ -467,7 +471,14 @@ layered = _provider_text(provider, "\n".join(lines), _LAYER_REFRESH_PROMPT)
 
 解析标签后写入：`[画像]` → `persona`（L3），`[场景]` → `scenario`（L2）。
 
-**关键设计**：L2/L3 不是"晋升"，而是**每次有新 L1 时把所有 L1 重新蒸馏一遍**，始终反映最新的整体偏好；旧的 L2/L3 被同内容去重或被容量上限清理替换。
+每条由层级蒸馏生成的 L2/L3 都会在 `metadata` 中记录：
+
+- `extractor=layer_refresh`
+- `layer_version`
+- `source_l1_ids`
+- `source_hash`
+
+**关键设计**：L2/L3 不是"晋升"，而是基于最近 L1 的**增量归纳**。系统每次蒸馏仍读取最近 30 条 L1 以保留全局语境，但只有当 source hash 未处理过，且距离上次蒸馏至少新增 3 条 L1 时才真正调用 LLM。这样避免同一批 L1 被反复重算，也降低 L2/L3 被同义改写污染的概率。
 
 #### 完整生命周期
 
@@ -484,10 +495,12 @@ flowchart TD
     G -->|是| Z
     G -->|否| H{"L1 总数 ≥ 3 条"}
     H -->|否| Z
-    H -->|是| I["取最近 30 条 L1\n发给 LLM 蒸馏"]
-    I --> J["写入 SQLite"]
-    J --> K["L2 scenario\n可复用决策场景"]
-    J --> L3["L3 persona\n用户稳定画像"]
+    H -->|是| I{"source_hash 是否处理过\n或新增 L1 不足 3 条"}
+    I -->|是| Z
+    I -->|否| J["取最近 30 条 L1\n发给 LLM 蒸馏"]
+    J --> K["写入 SQLite\nmetadata 记录 source_l1_ids / source_hash"]
+    K --> L2["L2 scenario\n可复用决策场景"]
+    K --> L3["L3 persona\n用户稳定画像"]
 ```
 
 #### 容量上限与老化清理
@@ -514,7 +527,8 @@ flowchart TD
     S --> R
     L --> R
     R --> P["Persona / Preference 置顶"]
-    P --> I["注入 <relevant-memories>"]
+    P --> D["按 id 去重"]
+    D --> I["注入 relevant-memories"]
 ```
 
 召回由 `build_memory_context()`（`cli/memory.py`）驱动，底层实现在 `search_memory_hybrid()`（`integrations/local_db.py`）。每次用户发送消息，系统同时启动三路独立检索管道，结果合并后经时间衰减加权排序。
@@ -603,7 +617,11 @@ $$\mathrm{finalScore} = \mathrm{baseScore} \times 2^{-\mathrm{ageDays}/30}$$
 
 #### Persona / Preference 无条件置顶
 
-`persona`（L3）和 `preference`（L1）还额外走一条旁路，不参与 hybrid search 的分数竞争，直接按时间取最新的（persona 取 1 条，preference 取 5 条），在最终组装时强制排在最前：
+`persona`（L3）和 `preference`（L1）还额外走一条旁路，不参与 hybrid search 的分数竞争，直接按时间取最新的（persona 取 1 条，preference 取 5 条），在最终组装时强制排在最前。
+
+注意这里不是 L3 全量召回：当前只无条件置顶最新 1 条 `persona`。`scenario`（L2）走 hybrid search，只有和当前 query 相关时才进入"# 相关场景"。
+
+置顶后的 `persona` / `preference` 会按 memory id 从 hybrid 结果里去重，避免同一条偏好既出现在"# 用户画像"，又出现在"# 历史记忆"：
 
 ```
 # 用户画像（persona + preference，置顶）
