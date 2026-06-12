@@ -804,32 +804,21 @@ Sub-agent（子智能体）基础设施在 `cli/sub_agents.py`，当前只有 CL
 
 ```mermaid
 flowchart TD
-    U["用户"] --> M["主 Agent / Supervisor"]
+    U["用户"] <--> M["主 Agent / Supervisor"]
+
     M --> T["普通工具"]
     M --> R["delegate_to_research"]
     M --> A["delegate_to_analysis"]
     M --> D["delegate_to_trading"]
 
     R --> RR["research mini runtime"]
+    RR --> M
+
     A --> AR["analysis mini runtime"]
+    AR --> M
+
     D --> DR["trading mini runtime"]
-
-    RR --> RP["SubAgentToolProxy<br/>研究工具白名单"]
-    AR --> AP["SubAgentToolProxy<br/>分析工具白名单"]
-    DR --> DP["SubAgentToolProxy<br/>交易工具白名单"]
-
-    RP --> ST["同步工具"]
-    AP --> ST
-    DP --> ST
-    RP --> BG["后台工具<br/>返回 task_id"]
-    AP --> BG
-    DP --> BG
-
-    RR --> RS["结构化结果<br/>status / usage / tool_calls"]
-    AR --> RS
-    DR --> RS
-    RS --> M
-    M --> U
+    DR --> M
 ```
 
 这不是 handoff（交接控制权）：子 Agent 不接管后续对话。也不是 parallel workers（并发子 Agent 汇总）：当前没有同时启动多个子 Agent 再统一投票/汇总的编排器。
