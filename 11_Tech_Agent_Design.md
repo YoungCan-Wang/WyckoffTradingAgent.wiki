@@ -447,9 +447,9 @@ messages = [
 
 解析后按标签写入 SQLite：`[偏好]` → `preference`（L1），`[决策]` → `decision`（L1）。无论提取结果是否写入新 L1，系统都会写入一个 `session` marker（处理标记），记录 `summary_hash`，用于避免同一批消息重复摘要；这个 marker 不参与召回注入。
 
-写入前先经过 **确定性去重**：对同类型已有记忆做规范化文本比较和字符 bigram（双字片段）相似度判断。完全重复或高度相似时直接跳过，不调用 LLM。
+写入前经过两级去重。第一层是 **确定性去重**：对同类型已有记忆做规范化文本比较和字符 bigram（双字片段）相似度判断，完全重复或高度相似时直接跳过，不调用 LLM。
 
-LLM 语义去重是可选兜底：只有显式设置 `WYCKOFF_MEMORY_LLM_DEDUP=1` 时，才会用 `_DEDUP_PROMPT` 把新内容和同类型已有的 10 条记忆一起发给 fallback model，判断是否语义重复。默认关闭，避免每条新记忆都额外消耗一次模型调用。
+第二层是 **LLM 语义去重**：当同类型已有记忆存在，且确定性规则未判定重复时，系统会使用 fallback provider（不可用时复用当前 provider）把新内容和最近 10 条同类型记忆一起发给 `_DEDUP_PROMPT` 判断。只有明确判定为 `NEW` 的内容才写入 L1；如果语义去重调用失败、返回格式无效，或返回了不存在的重复记忆 id，系统会跳过本条写入，避免未经确认的重复记忆进入长期记忆。
 
 #### L2 / L3 的生成：层级蒸馏
 
@@ -499,11 +499,11 @@ flowchart TD
     C --> D["LLM 提取\n最多 3 条 [偏好] / [决策]"]
     D --> E{"确定性去重\n规范化文本 / bigram 相似度"}
     E -->|重复| M["写 session marker"]
-    E -->|新内容| E2{"是否开启\nWYCKOFF_MEMORY_LLM_DEDUP"}
+    E -->|新内容| E2{"同类型已有记忆"}
+    E2 -->|否| F["写入 SQLite\nL1 preference / decision"]
     E2 -->|是| E3{"LLM 语义去重\n与已有 10 条对比"}
-    E2 -->|否| F
-    E3 -->|重复| M
-    E3 -->|新内容| F["写入 SQLite\nL1 preference / decision"]
+    E3 -->|重复或失败| M
+    E3 -->|NEW| F
     F --> M
     M --> G{"是否退出场景\nskip_layers"}
     G -->|是| Z
