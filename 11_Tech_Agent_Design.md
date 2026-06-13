@@ -859,23 +859,24 @@ flowchart TD
 
 三个内置角色的治理参数：
 
-| Sub-agent（子智能体） | 职责 | 超时 | 最大工具轮次 | 输入预算 | 输出预算 |
-|---|---|---:|---:|---:|---:|
-| `research` | 数据收集、全市场扫描、信号、复盘、回测 | 240s | 8 | 24K token | 3000 chars |
-| `analysis` | 个股诊断、持仓体检、AI 研报 | 180s | 8 | 20K token | 2500 chars |
-| `trading` | 去留决策、攻防指令、调仓执行 | 120s | 6 | 12K token | 1600 chars |
+| Sub-agent（子智能体） | 职责 | 总超时 | 单工具超时 | 最大工具轮次 | 输入预算 | 输出预算 |
+|---|---|---:|---:|---:|---:|---:|
+| `research` | 数据收集、全市场扫描、信号、复盘、回测 | 240s | 90s | 8 | 24K token | 3000 chars |
+| `analysis` | 个股诊断、持仓体检、AI 研报 | 180s | 75s | 8 | 20K token | 2500 chars |
+| `trading` | 去留决策、攻防指令、调仓计划 | 120s | 45s | 6 | 12K token | 1600 chars |
 
 工具白名单：
 
 - `research`：`search_stock_by_name`、`analyze_stock`、`get_market_overview`、`get_market_history`、`query_history`、`screen_stocks`、`run_backtest`、`check_background_tasks`
 - `analysis`：`analyze_stock`、`portfolio`、`get_market_overview`、`get_market_history`、`generate_ai_report`
-- `trading`：`portfolio`、`update_portfolio`、`generate_strategy_decision`、`analyze_stock`、`get_market_overview`、`get_market_history`
+- `trading`：`portfolio`、`generate_strategy_decision`、`analyze_stock`、`get_market_overview`、`get_market_history`
 
 主 Agent 通过 `delegate_to_research`、`delegate_to_analysis`、`delegate_to_trading` 调用子 Agent。
 
 实现要点：
 
 - `SubAgentToolProxy`（子智能体工具代理）只暴露允许的 schemas（工具定义），并在执行时拒绝越权工具。
+- `SubAgentToolProxy` 会为每次工具调用施加单工具超时；超时结果以工具错误返回给子 Agent，不继续阻塞主 Agent。
 - 每个 sub-agent（子智能体）启动自己的 `AgentRuntime` mini loop（小型循环），使用独立 system prompt（系统提示词）和上下文。
 - 子 Agent 使用同一个 provider（模型适配层）和 ToolRegistry（工具注册表），所以能共享登录态、数据源和确认机制。
 - 子 Agent 有独立 deadline（总耗时上限）和 `max_tool_rounds`（最大工具轮次），防止一个委派任务长期占用主 Agent。
@@ -898,14 +899,33 @@ flowchart TD
     "context_truncated": false,
     "result_truncated": false,
     "error": "",
+    "policy": {
+        "next_action": "use_result | fallback_to_direct_tools | stop_and_report_cancelled",
+        "retryable": false,
+        "fallback_tools": [],
+        "instruction": "..."
+    }
 }
 ```
 
-这里的 `timeout` 是子 Agent 自己的总 deadline 或模型流式空闲超时；`cancelled` 是用户主动中断；`error` 是执行异常。主 Agent 可以基于 `status` 决定继续追问、降级回答，还是提示用户重试。
+这里的 `timeout` 是子 Agent 自己的总 deadline、模型流式空闲超时或单工具超时；`cancelled` 是用户主动中断；`error` 是执行异常。主 Agent 可以基于 `status` 决定继续追问、降级回答，还是提示用户重试。
+
+委派结果会附带 `policy`（结果策略），把失败后的处理收敛成结构化动作：
+
+| status | next_action | retryable | fallback_tools |
+|---|---|---:|---|
+| `completed` | `use_result` | false | 空 |
+| `timeout` | `fallback_to_direct_tools` | true | 对应角色的普通工具降级集 |
+| `error` | `fallback_to_direct_tools` | true | 对应角色的普通工具降级集 |
+| `empty` | `fallback_to_direct_tools` | false | 对应角色的普通工具降级集 |
+| `cancelled` | `stop_and_report_cancelled` | false | 空 |
+
+降级工具集按角色固定：`research` 使用 `get_market_overview`、`query_history`、`check_background_tasks`；`analysis` 使用 `analyze_stock`、`portfolio`、`get_market_overview`；`trading` 使用 `portfolio`、`generate_strategy_decision`、`get_market_overview`。主 Agent 收到失败结果后，不再自由猜测处理方式，而是按 `policy` 选择降级工具、停止任务或使用已有结论。
 
 上下文分担的边界：
 
 - 主 Agent 保留用户最终目标、全局任务状态和高风险决策权。
+- 真实调仓执行只由主 Agent 在用户确认后调用 `update_portfolio`；`trading` 子 Agent 只输出交易计划和风险条件。
 - 子 Agent 处理局部大上下文，例如多标的诊断、行情材料归纳、工具返回对比和阶段性证据整理。
 - 子 Agent 返回的是压缩后的局部结论，不把完整工具过程和大段原始材料重新塞回主 Agent。
 - 如果 `context_truncated=true` 或 `result_truncated=true`，主 Agent 应该把结论视为预算内摘要；需要精确字段时应重新调用工具或查看 scratchpad。
