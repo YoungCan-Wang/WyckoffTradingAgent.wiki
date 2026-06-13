@@ -431,11 +431,12 @@ messages = [
 
 #### L1 的生成：会话摘要提取
 
-对话结束或新开会话时，`save_session_summary()` 在后台线程异步执行。触发前先做三项前置检查，任一不满足则跳过：
+对话结束或新开会话时，`save_session_summary()` 在后台线程异步执行。触发前先做轻量门控，任一不满足则跳过：
 
 - 消息总数 ≥ 4 条
 - 本轮对话有工具调用（纯聊天不值得提取）
 - provider（模型适配层）已配置
+- 当前 session（会话）的摘要 hash（哈希）没有处理过；如果 `/new`、resume（恢复会话）、fork（分叉会话）或退出重复触发同一批消息，直接跳过，不再请求 LLM
 
 满足条件后，取最近 40 条消息（工具结果截断至 200 字），发给 LLM 用 `_SESSION_SUMMARY_PROMPT` 提取。Prompt 只允许输出两种格式：
 
@@ -444,9 +445,11 @@ messages = [
 [决策] 因板块轮动加速，缩短了宁德时代持仓周期
 ```
 
-解析后按标签写入 SQLite：`[偏好]` → `preference`（L1），`[决策]` → `decision`（L1）。
+解析后按标签写入 SQLite：`[偏好]` → `preference`（L1），`[决策]` → `decision`（L1）。无论提取结果是否写入新 L1，系统都会写入一个 `session` marker（处理标记），记录 `summary_hash`，用于避免同一批消息重复摘要；这个 marker 不参与召回注入。
 
-写入前还经过一道 **LLM 语义去重**：用 `_DEDUP_PROMPT` 把新内容和同类型已有的 10 条记忆一起发给 fallback model，判断是否语义重复（含义相同或高度相似）。重复则跳过写入，避免同一个偏好反复记录。
+写入前先经过 **确定性去重**：对同类型已有记忆做规范化文本比较和字符 bigram（双字片段）相似度判断。完全重复或高度相似时直接跳过，不调用 LLM。
+
+LLM 语义去重是可选兜底：只有显式设置 `WYCKOFF_MEMORY_LLM_DEDUP=1` 时，才会用 `_DEDUP_PROMPT` 把新内容和同类型已有的 10 条记忆一起发给 fallback model，判断是否语义重复。默认关闭，避免每条新记忆都额外消耗一次模型调用。
 
 #### L2 / L3 的生成：层级蒸馏
 
@@ -490,12 +493,19 @@ if 不是首次蒸馏 and 新增 L1 数量 < 3:
 flowchart TD
     A["对话结束 / 新会话"] --> B{"消息 ≥ 4 条\n且有工具调用"}
     B -->|否| Z["跳过"]
-    B -->|是| C["取最近 40 条消息\n工具结果截断至 200 字"]
-    C --> D["LLM 提取\n[偏好] / [决策]"]
-    D --> E{"LLM 语义去重\n与已有 10 条对比"}
-    E -->|重复| Z
-    E -->|新内容| F["写入 SQLite\nL1 preference / decision"]
-    F --> G{"是否退出场景\nskip_layers"}
+    B -->|是| H0{"session summary_hash\n是否已处理"}
+    H0 -->|是| Z
+    H0 -->|否| C["取最近 40 条消息\n工具结果截断至 200 字"]
+    C --> D["LLM 提取\n最多 3 条 [偏好] / [决策]"]
+    D --> E{"确定性去重\n规范化文本 / bigram 相似度"}
+    E -->|重复| M["写 session marker"]
+    E -->|新内容| E2{"是否开启\nWYCKOFF_MEMORY_LLM_DEDUP"}
+    E2 -->|是| E3{"LLM 语义去重\n与已有 10 条对比"}
+    E2 -->|否| F
+    E3 -->|重复| M
+    E3 -->|新内容| F["写入 SQLite\nL1 preference / decision"]
+    F --> M
+    M --> G{"是否退出场景\nskip_layers"}
     G -->|是| Z
     G -->|否| H{"L1 总数 ≥ 3 条"}
     H -->|否| Z
