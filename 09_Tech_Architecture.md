@@ -31,7 +31,7 @@ Step2（全市场筛选）→ Step2.5（信号确认）→ Step3（AI 研报）�
 
 ```mermaid
 flowchart LR
-  A["Wyckoff Funnel<br/>18:25"] --> B["Step2<br/>五层漏斗"]
+  A["Wyckoff Funnel<br/>17:17"] --> B["Step2<br/>五层漏斗"]
   B --> C["Step3<br/>AI 研报"]
   C --> D["Step4<br/>OMS 决断"]
   D --> E["signal_observations<br/>记录信号样本"]
@@ -108,7 +108,7 @@ flowchart TD
 - UI：`cli/tui.py`（全屏终端界面）
 - Agent Loop：`cli/runtime.py`；`cli/agent.py` 保留为兼容旧调用点的薄封装
 - Provider（模型适配层）：`cli/providers/`（OpenAI-compatible，OpenAI 兼容接口；支持多模型切换和 fallback（故障切换））
-- 工具：`cli/tools.py` 暴露 19 个 Tool Schema（工具定义）；其中 18 个映射到确定性 Python 函数，`check_background_tasks` 由运行时特判返回后台任务状态
+- 工具：`cli/tools.py` 暴露 21 个 Tool Schema（工具定义）；其中 20 个由 `_register_tools()` 绑定执行函数，`check_background_tasks` 由 `ToolRegistry.execute()` 特判返回后台任务状态
 - 特有能力：后台任务、分层 Agent 记忆（L1 原子 / L2 场景 / L3 画像）、上下文压缩、Skills 扩展
 
 ### React Web（网页端）栈（主力 Web 端）
@@ -124,6 +124,7 @@ flowchart TD
 - 入口：`mcp_server.py`
 - 协议：FastMCP / stdio（标准输入输出通信）
 - 定位：给 Claude Code、Cursor 等外部 Agent 暴露 Wyckoff 工具
+- 工具：当前注册 15 个 MCP tool，按本地历史、行情/引擎、用户数据/LLM 三层权限分组
 - 注意：MCP（模型上下文协议）只提供单次工具调用，不负责多轮对话编排
 
 ### 业务工具能力
@@ -143,7 +144,7 @@ CLI（命令行）/ MCP（模型上下文协议）的业务工具实现主要在
 | `query_history` | 查历史推荐/信号/尾盘记录 |
 | `run_backtest` | 回测 |
 
-CLI（命令行）栈额外提供：`get_market_history`、`check_background_tasks`、`delegate_to_research`、`delegate_to_analysis`、`delegate_to_trading`、`exec_command`、`read_file`、`write_file`、`web_fetch`。其中 `exec_command`、`write_file`、`update_portfolio` 是高风险工具，需要运行时审批。
+CLI（命令行）栈还提供：`get_market_history`、`check_background_tasks`、`ask_user`、`execute_skill`、`delegate_to_research`、`delegate_to_analysis`、`delegate_to_trading`、`exec_command`、`read_file`、`write_file`、`web_fetch`。其中 `exec_command`、`write_file`、`update_portfolio` 是高风险工具，需要运行时审批。
 
 ---
 

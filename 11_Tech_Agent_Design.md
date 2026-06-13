@@ -91,7 +91,7 @@ flowchart TD
 
 详版图沿着三条线展开：
 
-1. **模型前处理**：识别必需工具、召回记忆、压缩旧工具结果、必要时压缩上下文。
+1. **模型前处理**：识别必需工具、召回记忆、必要时压缩上下文。
 2. **工具执行治理**：最大轮数、并发/串行分批、高风险审批、后台任务、死循环检测。
 3. **模型后处理**：工具结果或错误回灌、大结果落盘、漏调必需工具时纠偏、最终保存日志。
 
@@ -100,9 +100,9 @@ flowchart TD
     U["用户消息"] --> X["resolve_turn_expectation<br/>识别本轮必需工具"]
     X --> M["build_memory_context<br/>召回相关记忆"]
     M --> I["prepend_memory_context<br/>临时注入 relevant-memories"]
-    I --> S["shrink_stale_tool_results<br/>压缩旧工具结果"]
-    S --> C{"估算 token（令牌）是否超过<br/>压缩阈值"}
-    C -->|是| C1["flush_memory_before_compaction<br/>压缩前提取持久偏好"]
+    I --> C{"估算 token（令牌）是否超过<br/>压缩阈值"}
+    C -->|是| C0["flush_memory_before_compaction<br/>压缩前提取持久偏好"]
+    C0 --> C1["复制 head 并运行<br/>shrink_stale_tool_results"]
     C1 --> C2["compact_messages<br/>生成 500 字以内摘要"]
     C -->|否| L
     C2 --> L["provider.chat_stream<br/>模型流式调用"]
@@ -136,7 +136,7 @@ flowchart TD
     ER -->|否| TR["tool_result<br/>结果回灌给模型"]
     BT --> TR
     TE --> FMT
-    TR --> FMT["format_tool_result_for_context<br/>大结果超过 50,000 字符落盘"]
+    TR --> FMT["format_tool_result_for_context<br/>结果超过 8,000 字符落盘"]
     FMT --> O["追加 tool observation<br/>写回 messages"]
     AB --> O
     O --> C
@@ -156,7 +156,7 @@ flowchart TD
 
 两张图共同强调两个设计重点：
 
-- **模型前后都由确定性代码兜底**：进入模型前先做记忆召回、旧结果压缩、上下文压缩；模型返回后再做工具分批、审批、后台任务、大结果落盘和错误回灌。
+- **模型前后都由确定性代码兜底**：进入模型前先做记忆召回和必要的上下文压缩；模型返回后再做工具分批、审批、后台任务、大结果落盘和错误回灌。工具 observation（观察结果）写入后尽量保持稳定，避免破坏 prompt cache（提示词缓存）。
 - **结束条件不是“模型说完了”**：无工具调用时还要经过 Loop Guard（循环守卫）检查；漏调必需工具会注入 retry user message（纠偏用户消息），最多 2 次，仍失败才带警告结束。
 
 主要事件：
@@ -269,13 +269,14 @@ CLI（命令行）工具系统在 `cli/tools.py`：
 - `ToolRegistry`：工具注册表，负责 provider（模型适配层）/ context（上下文）注入、确认回调、后台任务提交和实际执行。
 - `ToolContext`：工具上下文，跨工具共享 `state`、`provider`、`registry`、`on_progress`，也是 sub-agent（子智能体）委派的桥。
 
-CLI（命令行）当前注册 19 个工具：
+CLI（命令行）当前注册 21 个工具：
 
 | 类型 | 工具 |
 |---|---|
 | 金融分析 | `search_stock_by_name`、`analyze_stock`、`portfolio`、`get_market_overview`、`get_market_history`、`screen_stocks`、`generate_ai_report`、`generate_strategy_decision`、`query_history`、`run_backtest` |
 | 数据修改 | `update_portfolio` |
 | 后台任务 | `check_background_tasks` |
+| 交互 / Skill（技能） | `ask_user`、`execute_skill` |
 | Sub-agent（子智能体）委派 | `delegate_to_research`、`delegate_to_analysis`、`delegate_to_trading` |
 | 本地工具 | `exec_command`、`read_file`、`write_file`、`web_fetch` |
 
@@ -288,7 +289,7 @@ CLI（命令行）当前注册 19 个工具：
 
 当前并发安全工具：
 
-`search_stock_by_name`、`analyze_stock`、`portfolio`、`get_market_overview`、`get_market_history`、`query_history`
+`search_stock_by_name`、`analyze_stock`、`portfolio`、`get_market_overview`、`get_market_history`、`query_history`、`execute_skill`
 
 当前高风险确认工具：
 
@@ -355,16 +356,19 @@ CLI（命令行）当前注册 19 个工具：
 flowchart TD
     A["1. 检测到估算 Token 超出 Threshold"] --> B["2. 按 Token 预算倒序截出 tail"]
     B --> C["3. 运行 _expand_tail_for_tool_refs 对齐工具链"]
-    C --> D["4. 对 head 执行 shrink_stale_tool_results 预剪裁"]
+    C --> D["4. 复制 head 后执行 shrink_stale_tool_results"]
     D --> E["5. 执行 flush_memory_before_compaction 提取事实入库"]
     E --> F["6. 序列化 head 并调用 LLM 生成 500 字摘要"]
     F --> G["7. 重组 messages：[对话摘要] + [接续助手消息] + tail"]
 ```
 
-#### 阶段一：陈旧工具结果预裁剪 (In-place Pruning)
-在调用 LLM 执行总体摘要前，系统首先针对 `head` 内长度超过 `SHRINK_THRESHOLD` (800字符) 的旧轮次工具结果运行 `shrink_stale_tool_results()`：
+#### 阶段一：陈旧工具结果预裁剪 (Compaction Input Pruning)
+工具 observation（观察结果）一旦写入 `messages`，常规 agent loop（智能体循环）不会回头改写它；这样可以保证历史消息前缀稳定，提升 prompt cache（提示词缓存）命中率，也避免模型前后看到的证据链不一致。
+
+只有在上下文确实超过阈值、即将执行整体 compaction（压缩）时，系统才会复制 `head`，并在这份压缩输入副本上针对长度超过 `SHRINK_THRESHOLD` (800字符) 的旧轮次工具结果运行 `shrink_stale_tool_results()`：
 * 对 `analyze_stock` 这种海量实时 JSON，调用 `_summarize_tool_result()` 提取核心字段（代码、简称、健康状态分类、最新的 5 根日线数据），过滤其他详细调试字段。
-* 将大型 JSON 就地转化为 400-600 字符的简易摘要体，在送给 LLM 前先对 `head` 自身的 Token 长度进行清洗，大幅降低了摘要 LLM 的调用开销。
+* 将大型 JSON 在压缩输入副本中转化为 400-600 字符的简易摘要体，在送给 LLM 前先对 `head` 自身的 Token 长度进行清洗，大幅降低摘要 LLM 的调用开销。
+* 如果 compaction（压缩）失败，原始 `messages` 不会被这一步污染。
 
 #### 阶段二：压缩前记忆刷写 (Memory Flush)
 为避免在 LLM 生成大段摘要的过程中遗失用户的强个性化特征，在 `head` 消息彻底被截断前，调用 `flush_memory_before_compaction()`：
@@ -395,7 +399,7 @@ messages = [
 |---|---|
 | 最新任务、最新约束被压掉 | `tail` 按 Token 预算保留最近原文，且至少保留最近 4 条消息 |
 | 工具调用链被截断 | `_expand_tail_for_tool_refs()` 会把 tail 中工具结果对应的 assistant 工具调用一起拉回 |
-| 大型工具 JSON 淹没摘要 | `shrink_stale_tool_results()` 先做结构化裁剪，保留股票代码、最新价格、健康状态、信号和关键结论 |
+| 大型工具 JSON 淹没摘要 | `shrink_stale_tool_results()` 只在压缩输入副本上做结构化裁剪，保留股票代码、最新价格、健康状态、信号和关键结论 |
 | 用户长期偏好被摘要吞掉 | `flush_memory_before_compaction()` 在截断 head 前提取稳定偏好和长期结论，写入 `agent_memory` |
 | LLM 摘要失败或质量过低 | 摘要为空或过短时直接放弃压缩，继续使用原始 `messages` |
 | 事后需要复盘原始证据 | scratchpad 记录模型输出、工具结果、压缩事件和最终回答，可用于追查压缩前后的状态 |
@@ -635,7 +639,7 @@ $$\mathrm{finalScore} = \mathrm{baseScore} \times 2^{-\mathrm{ageDays}/30}$$
 
 注入格式通过 `prepend_memory_context()` 把召回记忆包在 `<relevant-memories>`（相关记忆）中，再把当前用户消息包在 `<current-user-message>`（当前用户消息）中。这样模型可以参考长期偏好，但不会把记忆误当成当前任务进度。
 
-### 5.2 记忆注入机制与缓存命中
+### 5.3 记忆注入机制与缓存命中
 
 记忆召回的注入采用**瞬态注入（Transient Injection）**模式：注入→发送→还原，只活在当前轮，不污染历史消息。
 
@@ -932,7 +936,7 @@ Web（网页端）核心文件：`web/apps/web/src/lib/chat-agent.ts`。
 - 自己维护 `StepInfo`（步骤信息），向前端回调 `onStep`、`onTextDelta`、`onFinish`、`onError`。
 - 使用 `prepareChatMessagesForModel()` 做本地摘要式上下文压缩。
 - 通过 `/api/llm-proxy` 代理模型请求，统一 base_url（模型服务地址）、安全校验和错误处理。
-- 用 `buildReasoningFetch()` 解析 SSE（服务端事件流）中的 `reasoning_content`（推理内容），并在下一轮补回 assistant message（助手消息），兼容 DeepSeek 等模型的 thinking mode（思考模式）。
+- 用 `buildProxiedFetch()` / `wrapReasoningStream()` 解析 SSE（服务端事件流）中的 `reasoning_content`（推理内容），并在下一轮补回 assistant message（助手消息），兼容 DeepSeek 等模型的 thinking mode（思考模式）。
 
 Web（网页端）工具当前包括 13 个：
 

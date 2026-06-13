@@ -21,22 +21,42 @@
 
 ---
 
-## 1. 核心定时任务
+## 1. 当前定时任务
+
+只有配置了 `schedule` 的 workflow 才会自动跑；只有 `workflow_dispatch` 的任务需要手动触发。
 
 | 任务 | 北京时间 | UTC cron（UTC 定时表达式） | 主脚本 |
 |------|---------|----------|--------|
-| Wyckoff Funnel | 周一-周五 18:25 | `25 10 * * 1-5` | `scripts/daily_job.py` |
-| Signal Feedback | 周一-周五 23:30 | `30 15 * * 1-5` | `scripts/signal_feedback_job.py` |
-| Wyckoff Funnel HK | 周一-周五 16:35 | `35 8 * * 1-5` | `scripts/market_funnel_job.py --market hk` |
-| Wyckoff Funnel US | 周二-周六 05:35 | `35 21 * * 1-5` | `scripts/market_funnel_job.py --market us` |
 | Premarket Risk | 周一-周五 08:20 | `20 0 * * 1-5` | `scripts/premarket_risk_job.py` |
-| Backtest Grid | 每月 1/15 04:00 | `0 20 1,15 * *` | `scripts/backtest_runner.py` |
+| Wyckoff Funnel HK | 周一-周五 16:35 | `35 8 * * 1-5` | `scripts/market_funnel_job.py --market hk` |
+| Wyckoff Funnel | 周一-周五 17:17 | `17 9 * * 1-5` | `scripts/daily_job.py` |
+| Review List Replay | 周一-周五 19:25 | `25 11 * * 1-5` | `scripts/review_list_replay.py` |
+| Theme Radar Weekly | 周五 21:10 | `10 13 * * 5` | `scripts/theme_radar_job.py` |
+| Pattern Replay Reprice | 周一-周五 23:00 | `0 15 * * 1-5` | `scripts/recommendation_tracking_reprice_job.py` |
+| Signal Feedback | 周一-周五 23:30 | `30 15 * * 1-5` | `scripts/signal_feedback_job.py` |
+| Wyckoff Funnel US | 周二-周六 05:35 | `35 21 * * 1-5` | `scripts/market_funnel_job.py --market us` |
+| US Recommendation Performance | 周二-周六 06:15 | `15 22 * * 1-5` | `scripts/us_recommendation_performance_job.py` |
+| DB Maintenance | 周二-周六 06:20 | `20 22 * * 1-5` | `scripts/db_maintenance.py` |
+| Backtest Grid | 每月 UTC 1/15 日 20:00，北京时间次日 04:00 | `0 20 1,15 * *` | `scripts/backtest_runner.py` |
+
+### 手动触发任务
+
+| 任务 | 触发方式 | 主脚本 |
+|------|----------|--------|
+| Tail Buy | `workflow_dispatch` | `scripts/tail_buy_intraday_job.py` |
+| Holding Diagnosis | `workflow_dispatch` | `scripts/holding_diagnosis_job.py` |
+| Sector Continuity Report | `workflow_dispatch` | `scripts/sector_continuity_report.py` |
+| Step4 From Supabase | `workflow_dispatch` | `scripts/step4_from_supabase.py` |
+| Web Quant Jobs | `workflow_dispatch` | `scripts/web_background_job.py` |
+| Wyckoff Input Preview | `workflow_dispatch` | `scripts/daily_job.py` preview mode |
+| Single Symbol Funnel Diagnosis | `workflow_dispatch` | `scripts/single_symbol_funnel_diagnosis.py` |
+| Backtest Grid US | `workflow_dispatch` | `scripts/us_backtest_strategy_replay.py` |
 
 ### Wyckoff Funnel 与 Signal Feedback 的关系
 
 ```mermaid
 sequenceDiagram
-  participant Funnel as Wyckoff Funnel 18:25
+  participant Funnel as Wyckoff Funnel 17:17
   participant DB as Supabase
   participant Feedback as Signal Feedback 23:30
   Funnel->>DB: 读取上一轮 health / registry
