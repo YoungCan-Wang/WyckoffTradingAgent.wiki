@@ -438,7 +438,9 @@ messages = [
 - provider（模型适配层）已配置
 - 当前 session（会话）的摘要 hash（哈希）没有处理过；如果 `/new`、resume（恢复会话）、fork（分叉会话）或退出重复触发同一批消息，直接跳过，不再请求 LLM
 
-满足条件后，取最近 40 条消息（工具结果截断至 200 字），发给 LLM 用 `_SESSION_SUMMARY_PROMPT` 提取。Prompt 只允许输出两种格式：
+满足条件后，系统会把对话消息转换成摘要输入文本，再发给 LLM 用 `_SESSION_SUMMARY_PROMPT` 提取。摘要输入不是直接取原始 `messages[-40:]`，而是先遍历全部消息，将非空 `content` 格式化成 `[role] content` 文本行；其中 `role=tool` 的工具结果如果超过 200 字，会先截断到 200 字。最后取这些文本行的最后 40 行。只有 `tool_calls`、没有 `content` 的 assistant 消息不会进入摘要输入。
+
+Prompt 只允许输出两种格式：
 
 ```
 [偏好] 用户不追涨，只做有成交量配合的 Wyckoff 形态
