@@ -832,6 +832,8 @@ flowchart TD
 
 ## 8. Sub-Agent 编排
 
+// 考虑是否采用multi agent机制 探讨
+
 Sub-agent（子智能体）基础设施在 `cli/sub_agents.py`，当前只有 CLI（命令行）/ TUI（终端图形界面）可用。
 
 当前采用的是 **Supervisor / tool-calling subagents** 模式：主 Agent 保持会话控制权，把子 Agent 当作高阶工具调用；子 Agent 只负责局部任务，执行完成后把结构化结果交还给主 Agent。
