@@ -350,17 +350,32 @@ CLI（命令行）当前注册 21 个工具：
 
 ---
 
-### 4.3 压缩管线三大执行阶段 (Compaction Pipeline)
+### 4.3 动态保留与可恢复压缩管线 (Dynamic & Recoverable Compaction)
 
 ```mermaid
 flowchart TD
     A["1. 检测到估算 Token 超出 Threshold"] --> B["2. 按 Token 预算倒序截出 tail"]
     B --> C["3. 运行 _expand_tail_for_tool_refs 对齐工具链"]
-    C --> D["4. 复制 head 后执行 shrink_stale_tool_results"]
-    D --> E["5. 执行 flush_memory_before_compaction 提取事实入库"]
-    E --> F["6. 序列化 head 并调用 LLM 生成 500 字摘要"]
-    F --> G["7. 重组 messages：[对话摘要] + [接续助手消息] + tail"]
+    C --> D["4. 对 head 做动态重要性评分"]
+    D --> E["5. 选出动态保留片段 anchors"]
+    E --> F["6. 复制 head 后执行 shrink_stale_tool_results"]
+    F --> G["7. flush_memory_before_compaction 提取长期偏好"]
+    G --> H["8. LLM 生成 500 字摘要"]
+    H --> I["9. create_context_archive 写入原文归档"]
+    I --> J["10. 重组 messages：摘要 + anchors + archive 引用 + tail"]
 ```
+
+旧版本的压缩主要依赖“保留最近一段 tail”。当前实现改成两层：**tail 保留最近工作现场，anchors 保留旧历史中的高价值片段**。高价值片段由 `score_message_importance()` 和 `select_anchor_messages()` 计算，评分依据包括：
+
+| 评分信号 | 目的 |
+|---|---|
+| 用户消息 | 用户约束和目标通常比助手复述更重要 |
+| 股票代码 | 单股问题必须保留明确实体，例如 `603373`、`301348` |
+| 文件路径 | 代码修改、review、bug 定位需要保留具体文件 |
+| 报错/失败/提交/回测/持仓/建仓等关键词 | 这些通常代表未完成任务、风险点或可执行决策 |
+| 工具调用和工具结果 | 保留证据链，避免摘要只剩结论 |
+
+这不是把所有旧消息继续塞回上下文，而是把最可能影响后续执行的几条原文短片段放进压缩摘要中的 `[动态保留片段]`。因此，后续简短追问仍能看到关键股票、关键文件和错误现场。
 
 #### 阶段一：陈旧工具结果预裁剪 (Compaction Input Pruning)
 工具 observation（观察结果）一旦写入 `messages`，常规 agent loop（智能体循环）不会回头改写它；这样可以保证历史消息前缀稳定，提升 prompt cache（提示词缓存）命中率，也避免模型前后看到的证据链不一致。
@@ -379,12 +394,13 @@ flowchart TD
 #### 阶段三：LLM 摘要生成与重组 (LLM Summarization & Assembly)
 * **序列化**：通过 `serialize_messages_for_compaction()` 将 `head` 转化为纯文本，并将工具交互转换为结构化标记（如 `[tool:analyze_stock] ...` ）。
 * **LLM 总结**：使用专属的 `COMPACTION_PROMPT` 总结，控制在 500 字以内，着重提取用户的意图、已完成的动作和股票关键结论。
-* **重组**：生成完毕后，原 `messages` 被完全替换为一条带 `[对话摘要]` 标题的首发 `user` 消息与一条接续的 `assistant` 消息，再无缝衔接上完全没有受损的 `tail` 队列。
+* **原文归档**：摘要生成成功后，调用 `create_context_archive()` 将被压缩的 `head` 原文写入 `~/.wyckoff/context_archive/<session_id>/<compaction_id>.jsonl`，同时写入一个 JSON metadata 文件，记录摘要、股票代码、文件路径、关键词、anchors 和 `archive://...` 引用。
+* **重组**：生成完毕后，原 `messages` 被替换为一条带 `[对话摘要]`、`[动态保留片段]`、`[可恢复归档]` 的首发 `user` 消息与一条接续的 `assistant` 消息，再无缝衔接上完全没有受损的 `tail` 队列。
 
 ```python
 # 压缩后最终 messages 结构
 messages = [
-    {"role": "user", "content": f"[对话摘要]\n{summary}"},
+    {"role": "user", "content": "[对话摘要]\n...\n[动态保留片段]\n...\n[可恢复归档]\n- archive://session/ctx_xxx"},
     {"role": "assistant", "content": "好的，我已了解之前的对话上下文，请继续。"}
 ] + tail
 ```
@@ -393,24 +409,26 @@ messages = [
 
 ### 4.4 信息保真与可回溯边界
 
-上下文压缩不是无损归档。它的目标是让模型在有限窗口里继续完成当前任务，而不是把历史原文完整塞回上下文。因此系统用多层机制降低关键信息丢失概率：
+上下文压缩摘要本身仍然是有损的，但系统不再把“摘要”当成唯一历史来源。现在采用 **摘要继续执行 + 原文归档恢复** 的双轨策略：
 
 | 风险 | 保护机制 |
 |---|---|
 | 最新任务、最新约束被压掉 | `tail` 按 Token 预算保留最近原文，且至少保留最近 4 条消息 |
 | 工具调用链被截断 | `_expand_tail_for_tool_refs()` 会把 tail 中工具结果对应的 assistant 工具调用一起拉回 |
+| 旧历史中的关键股票/文件被摘要淡化 | `select_anchor_messages()` 按重要性评分选出动态保留片段 |
 | 大型工具 JSON 淹没摘要 | `shrink_stale_tool_results()` 只在压缩输入副本上做结构化裁剪，保留股票代码、最新价格、健康状态、信号和关键结论 |
 | 用户长期偏好被摘要吞掉 | `flush_memory_before_compaction()` 在截断 head 前提取稳定偏好和长期结论，写入 `agent_memory` |
 | LLM 摘要失败或质量过低 | 摘要为空或过短时直接放弃压缩，继续使用原始 `messages` |
-| 事后需要复盘原始证据 | scratchpad 记录模型输出、工具结果、压缩事件和最终回答，可用于追查压缩前后的状态 |
+| 事后需要复盘原始证据 | `context_archive` 保存被压缩原文，scratchpad 记录 `archive_ref` 和压缩事件 |
 
 所以压缩后的上下文由三部分共同保证连续性：
 
 1. **当前工作状态**：最近 tail 原文继续留在模型上下文里。
-2. **长期稳定信息**：偏好、风控习惯、长期标的结论进入记忆系统。
-3. **原始运行证据**：scratchpad 和 chat log 负责审计与回溯。
+2. **动态关键片段**：被压缩 head 中最重要的股票、文件、报错和用户约束以 anchors 形式保留。
+3. **长期稳定信息**：偏好、风控习惯、长期标的结论进入记忆系统。
+4. **原始运行证据**：context archive、scratchpad 和 chat log 负责审计与回溯。
 
-这也意味着：压缩后模型不应该被要求逐字复述很早之前的原话。若需要核对某个历史工具返回、具体字段或中间过程，应优先查看 scratchpad / chat log，或者重新调用工具获取最新事实，而不是完全依赖压缩摘要。
+后续用户提到相关股票、文件、关键词或 `archive://...` 引用时，`build_memory_context()` 会通过 `archive_recall_lines()` 把命中的压缩归档索引注入当前轮。需要完整原文时，可以通过 `restore_context_archive()` 按 `archive_ref` 找回被压缩消息。这样模型平时只携带轻量摘要，需要证据时再恢复原文。
 
 ---
 
@@ -810,6 +828,8 @@ system | u1 | a1 | u2 | a2 | ... | u(N-1) | a(N-1) | uN(还原后) | aN | uN+1+�
 
 每条记忆保留 `source_ref=chat_log:<session_id>`（来源引用）。CLI（命令行）可用 `wyckoff memory trace <id>` 回看来源，避免长期摘要变成不可验证黑盒。
 
+注意：`agent_memory` 和 `context_archive` 是两套不同机制。`agent_memory` 只保存可跨会话复用的长期偏好、交易纪律和决策剧本；`context_archive` 保存被上下文压缩移出主窗口的原始消息，用于同一类问题的证据恢复。前者用于“以后怎么做得更符合用户”，后者用于“刚才/之前具体发生了什么还能找回来”。
+
 ### 5.5 与结构化数据的分工
 
 记忆系统只负责“用户长期怎么交易”，不负责“今天发生了什么”。交易系统里的事实数据应继续留在结构化表和工具返回中：
@@ -821,6 +841,7 @@ system | u1 | a1 | u2 | a2 | ... | u(N-1) | a(N-1) | uN(还原后) | aN | uN+1+�
 | 今日市场状态、资金趋势、板块水温 | 每日漏斗报告 / 市场数据工具 |
 | 某只股票今日 K 线和分钟线 | TickFlow / Tushare / 行情工具 |
 | Agent 当时怎么想、调用了什么工具 | scratchpad / chat log / agent log |
+| 被上下文压缩移出的原始消息 | context archive / `archive://...` |
 | 用户稳定偏好、交易禁忌、可复用执行剧本 | `agent_memory` |
 
 这个边界很重要：如果把短期行情塞进长期记忆，后续模型会把过期事实误当成当前事实；如果把交易纪律只放在一次对话里，后续又会忘记用户的风控习惯。
