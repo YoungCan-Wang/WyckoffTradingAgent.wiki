@@ -50,7 +50,7 @@ WyckoffAgent 不是单一入口，而是三条通道共享同一套金融能力�
 关键边界：
 
 - **CLI/TUI 是最完整的 Agent Runtime（智能体运行时）**：负责 provider（模型适配层）调用、工具执行、并发分批、上下文压缩、Loop Guard（循环守卫）、doom-loop（死循环）检测、scratchpad（运行追踪文件）、后台任务和 sub-agent（子智能体）。
-- **Web 不复用 `AgentRuntime`**：它使用 `web/apps/web/src/lib/chat-agent.ts` 中的 Vercel AI SDK（Vercel 的 AI 工具包）工具循环，保留流式输出、工具调用、上下文本地摘要和 reasoning（推理内容）透传，但不接入 CLI 的 SQLite（本地轻量数据库）记忆、scratchpad（运行追踪文件）和 sub-agent（子智能体）。
+- **Web 不复用** `AgentRuntime`：它使用 `web/apps/web/src/lib/chat-agent.ts` 中的 Vercel AI SDK（Vercel 的 AI 工具包）工具循环，保留流式输出、工具调用、上下文本地摘要和 reasoning（推理内容）透传，但不接入 CLI 的 SQLite（本地轻量数据库）记忆、scratchpad（运行追踪文件）和 sub-agent（子智能体）。
 - **MCP 不具备会话智能**：`mcp_server.py` 只是把 Wyckoff 能力注册成 MCP tools（模型上下文协议工具），推理和多轮编排由外部客户端负责。
 
 ---
@@ -314,10 +314,11 @@ CLI（命令行）当前注册 21 个工具：
 为了防止多轮 ReAct 循环或大型工具数据爆发（Burst）时瞬间撑爆上下文，系统采用了保守的**动态预留安全垫（Safety Reserve）**策略：
 
 * **上下文窗口推断 (Context Window)**：优先读取用户通过 `wyckoff model cost` 显式配置的窗口值。若未配置，则通过 `infer_context_window()` 按模型名称映射默认窗口大小（如 Claude 为 200K、Gemini 为 1M、DeepSeek 为 64K）。
-* **安全垫预留公式 (Reserve Budget)**：
-  安全垫的设立是为了给大模型的**回复内容、系统提示词、工具定义以及下一轮工具调用的临时返回数据**预留出充足的空白空间。如果把上下文塞到 100% 满才压缩，大模型将直接因为“没有空间说话”而报错中断。
-  
+  > [!NOTE]
+  > 安全垫的设立是为了给大模型的**回复内容、系统提示词、工具定义以及下一轮工具调用的临时返回数据**预留出充足的空白空间。如果把上下文塞到 100% 满才压缩，大模型将直接因为没有空间说话而报错中断。
+
   安全垫的估算公式（使用 `0.25` 代替 `%` 符号以避免 GitHub 渲染解析报错）：
+  
   $$\text{Reserve} = \min\left(\max(16384, \min(\text{ContextWindow} \times 0.25, 32768)), \frac{\text{ContextWindow}}{2}\right)$$
   
   **通俗理解这个公式**：
@@ -346,7 +347,10 @@ CLI（命令行）当前注册 21 个工具：
 2. **工具返回消息修正**：
    如果切分出来的首条消息其 `role == "tool"`，系统会自动向前滑动移动指针，避免 tail 队列从中间截断工具结果。
 3. **前置工具调用追溯对齐 ([_expand_tail_for_tool_refs](file:///Users/youngcan/stock/Wyckoff-Analysis/cli/compaction.py#L290))**：
-   对于所有被划分在 `tail` 内部的 `tool` 返回消息，系统会检查其关联的 `tool_call_id`。如果发起该调用的 `assistant` 消息被分到了 `head`，系统会**强行向左拓宽 `tail` 的边界**，将该 `assistant` 消息拉入 `tail` 范围中。这彻底避免了“孤儿工具返回结果”导致的 API 语法协议报错。
+   对于所有被划分在 `tail` 内部的 `tool` 返回消息，系统会检查其关联的 `tool_call_id`。如果发起该调用的 `assistant` 消息被分到了 `head`，系统会**强行向左拓宽 `tail` 的边界**，将该 `assistant` 消息拉入 `tail` 范围中。
+   
+   > [!IMPORTANT]
+   > 这彻底避免了“孤儿工具返回结果”导致的 API 语法协议报错（例如：`tool response must follow assistant message with tool calls`）。
 
 ---
 
@@ -430,9 +434,37 @@ messages = [
 
 后续用户提到相关股票、文件、关键词或 `archive://...` 引用时，`build_memory_context()` 会通过 `archive_recall_lines()` 把命中的压缩归档索引注入当前轮。需要完整原文时，可以通过 `restore_context_archive()` 按 `archive_ref` 找回被压缩消息。这样模型平时只携带轻量摘要，需要证据时再恢复原文。
 
+### 4.5 历史归档主动召回与恢复 (Active Recall & Recovery)
+
+为了解决摘要丢失细节的问题，系统引入了历史归档主动召回与恢复机制，使得大模型可以通过特定工具主动调阅并还原已被压缩的原始历史证据。
+
+* **工具统一封装**：无需引入额外工具，将归档查询与恢复能力统一集成在已有的历史查询工具 query_history 中，指定 source="archive" 并支持两个特定参数：
+  * query：支持检索关键词或 6 位股票代码，匹配后返回归档引用标识（archive_ref）和简易摘要。
+  * archive_ref：接收引用链接（如 archive://session_id/compaction_id），从本地磁盘加载原始的 .jsonl 消息还原对话。
+* **会话 ID 自动流转**：AgentRuntime 会在 run_stream() 起始时自动将当前的 session_id 注入到 tool_context.state 中，使得工具底层执行时自动绑定当前会话目录。
+
+```mermaid
+sequenceDiagram
+    participant Agent as Agent (LLM)
+    participant Tool as query_history (archive)
+    participant DB as 本地归档 (JSON/JSONL)
+    
+    Note over Agent: 发现压缩摘要丢失细节 (如旧诊结果或命令报错)
+    Agent->>Tool: 调用 query_history(source="archive", query="平安银行")
+    Tool->>DB: 扫描当前 session_id 目录下的 *.json 索引文件
+    DB-->>Tool: 返回匹配的 archive_ref 与 summary 列表
+    Tool-->>Agent: 呈报匹配的历史归档引用与要点
+    Agent->>Tool: 调用 query_history(source="archive", archive_ref="archive://...")
+    Tool->>DB: 根据 compaction_id 读取 *.jsonl 原始历史消息
+    DB-->>Tool: 返回当时被压缩的高保真消息记录
+    Tool-->>Agent: 灌入原始对话片段，完全恢复高保真现场
+```
+
+时序图所展示的逻辑使得大模型拥有了自主检索权，可以按需恢复被压缩的历史。
+
 ---
 
-### 4.5 前端/网页端轻量化摘要实现
+### 4.6 前端/网页端轻量化摘要实现
 由于 Web 端（前端面板）没有常驻的 Python 运行时，它使用 TypeScript 实现了一套确定性的轻量化压缩方案：
 * 在 `prepareChatMessagesForModel()` 中，计算同样的安全预留缓冲并评估 Token。
 * 触发时，不再调用 LLM，而是直接由前端代码对历史消息中的股票代码、用户近期提问、Assistant 主要结论进行静态拼接，提取出一段确定性的 `[读盘室对话摘要]` 文本替换头部，同样实现了对 Token 窗口的保底控制。
@@ -712,7 +744,7 @@ $$\mathrm{finalScore} = \mathrm{baseScore} \times 2^{-\mathrm{ageDays}/\mathrm{h
 2. **阶段性判断优先落在 L1 `decision`**：如果用户表达的是“因为某个逻辑失效，所以从黄金切到科技”，这更像决策逻辑，而不是永久偏好。
 3. **稳定风格才进入 `preference` / `persona`**：例如“不追涨”、“重视止损”、“单票仓位不超过 15%”，才适合长期置顶。
 4. **旧判断不自动删除**：系统保留 `created_at` 和 `source_ref`，让模型看到用户观点变化的时间顺序，也能用 `wyckoff memory trace <id>` 回看来源。
-5. **召回只作为参考**：记忆被包在 `<relevant-memories>` 中，并声明“不代表当前任务进程，仅作为参考”，当前问题和工具实时数据仍然优先。
+5. **召回只作为参考**：记忆被包在 `` `<relevant-memories>` `` 中，并声明"不代表当前任务进程，仅作为参考"，当前问题和工具实时数据仍然优先。
 
 因此，黄金、科技、白酒这类主线切换更适合作为阶段性 `decision` 或 L2 `playbook` 的触发条件被召回，而不是永久 `persona`。当前系统能保留变化过程和来源证据，但还没有显式的 `superseded`（被新观点取代）状态；如果后续要更严格处理冲突，可以在 `agent_memory.metadata` 中增加 `topic_key`、`valid_until`、`superseded_by` 等字段，用于把同一主题下的旧观点标记为已被覆盖。
 
@@ -734,7 +766,7 @@ $$\mathrm{finalScore} = \mathrm{baseScore} \times 2^{-\mathrm{ageDays}/\mathrm{h
 
 全部内容组装后经 `_budget_recall_lines()` 做 token 预算截断：每条记忆不超过 200 字符，所有召回内容合计不超过 1200 字符。超出时从末尾截断，保证注入体积不会对上下文窗口造成压力。
 
-注入格式通过 `prepend_memory_context()` 把召回记忆包在 `<relevant-memories>`（相关记忆）中，再把当前用户消息包在 `<current-user-message>`（当前用户消息）中。这样模型可以参考长期偏好，但不会把记忆误当成当前任务进度。
+注入格式通过 `prepend_memory_context()` 把召回记忆包在 `` `<relevant-memories>` ``（相关记忆）中，再把当前用户消息包在 `` `<current-user-message>` ``（当前用户消息）中。这样模型可以参考长期偏好，但不会把记忆误当成当前任务进度。
 
 ### 5.4 记忆注入机制与缓存命中
 
@@ -826,7 +858,7 @@ system | u1 | a1 | u2 | a2 | ... | u(N-1) | a(N-1) | uN(还原后) | aN | uN+1+�
 
 **结论**：「用后擦除」的核心价值是**防止上下文无限膨胀**，同时把缓存 miss 的代价锁定在固定 1 条，不让脏历史随轮次扩散。缓存方面不是零损耗，但随对话增长趋近无影响。
 
-每条记忆保留 `source_ref=chat_log:<session_id>`（来源引用）。CLI（命令行）可用 `wyckoff memory trace <id>` 回看来源，避免长期摘要变成不可验证黑盒。
+每条记忆保留 `` `source_ref=chat_log:<session_id>` ``（来源引用）。CLI（命令行）可用 `` `wyckoff memory trace <id>` `` 回看来源，避免长期摘要变成不可验证黑盒。
 
 注意：`agent_memory` 和 `context_archive` 是两套不同机制。`agent_memory` 只保存可跨会话复用的长期偏好、交易纪律和决策剧本；`context_archive` 保存被上下文压缩移出主窗口的原始消息，用于同一类问题的证据恢复。前者用于“以后怎么做得更符合用户”，后者用于“刚才/之前具体发生了什么还能找回来”。
 
@@ -873,7 +905,7 @@ system | u1 | a1 | u2 | a2 | ... | u(N-1) | a(N-1) | uN(还原后) | aN | uN+1+�
 
 #### 3. 剥离记忆文本干扰
 
-为了防止系统在前序处理中自动召回并注入到用户消息中的长期记忆（包含在 `<relevant-memories>` 标签内）误触发敏感词匹配，匹配引擎在进行子串检索前会通过 `_strip_recall_context()` 函数**强行剥离记忆区域的文本**，只留下用户手打输入的原始 Query（包含在 `<current-user-message>` 内）进行判定。
+为了防止系统在前序处理中自动召回并注入到用户消息中的长期记忆（包含在 `` `<relevant-memories>` `` 标签内）误触发敏感词匹配，匹配引擎在进行子串检索前会通过 `_strip_recall_context()` 函数**强行剥离记忆区域的文本**，只留下用户手打输入的原始 Query（包含在 `` `<current-user-message>` `` 内）进行判定。
 
 ### 6.2 拦截与纠偏机制
 
@@ -928,7 +960,7 @@ flowchart TD
 
 ### 结构化系统通知 (`[SYSTEM NOTIFICATION]`)
 后台任务运行完毕后，系统通过注入 `[SYSTEM NOTIFICATION]` 的方式唤醒并驱动 Agent Loop：
-* **通知格式**：任务的执行报告会被格式化为类似 `[SYSTEM NOTIFICATION - NOT USER INPUT]\n<task-notification>\n...\n</task-notification>` 的结构注入到会话历史中。
+* **通知格式**：任务的执行报告会被格式化为类似 `` `[SYSTEM NOTIFICATION - NOT USER INPUT]\n<task-notification>\n...\n</task-notification>` `` 的结构注入到会话历史中。
 * **规避幻觉**：这种前缀和 XML 标签可明确告知模型该内容并非来自用户的即时输入，防止模型产生角色幻觉（如误以为是用户在发问），从而让模型能够自然地在对话中总结后台任务的产出并主动汇报用户。
 
 ---
@@ -1130,7 +1162,7 @@ Skills（技能模板）在 `cli/skills.py`，本质是“预设 user message（
 
 ### 技能延迟加载 (Skills Lazy Loading)
 为了控制初始 System Prompt 的体积，避免模型因信息过载而分心，同时也为了最大化 Prompt Caching 的命中率，Wyckoff Agent 采用了**技能延迟加载（Lazy Loading）**的设计：
-1. **Skills 列表动态注入**：在每次 `AgentRuntime.run_stream` 启动时，系统只会把已加载的内置与用户自定义 Skills 的**名称和简短描述**以 `<system-reminder>` 块的形式注入到系统提示词底部。
+1. **Skills 列表动态注入**：在每次 `AgentRuntime.run_stream` 启动时，系统只会把已加载的内置与用户自定义 Skills 的**名称和简短描述**以 `` `<system-reminder>` `` 块的形式注入到系统提示词底部。
 2. **`execute_skill` 延迟展开**：完整的 Skill 指令 Markdown 不会预置入 Context。当模型判定用户意图匹配某个 Skill（如 `/checkup`）时，它会主动调用 `execute_skill` 工具。此时，系统读取 Skill 对应文件的详细 instructions，并作为 `tool_result` 结果在下一轮返回给模型。这不仅节约了海量的前期输入 Token，还极大地加快了冷启动响应速度。
 
 内置 Skills：
@@ -1166,9 +1198,9 @@ Prompt（提示词）模板在 `cli/prompt_templates.py`，用于更结构化的
 | 命令 | 作用 |
 |---|---|
 | `wyckoff model add` | 交互式添加 provider（模型供应商）、API key（接口密钥）、model（模型名）和 base_url（模型服务地址） |
-| `wyckoff model default <id>` | 设置默认模型 |
-| `wyckoff model fallback <id>` | 设置 fallback（备用模型） |
-| `wyckoff model cost <id> --input-per-1m N --output-per-1m N --context-window N` | 配置成本和 context window（上下文窗口）元数据 |
+| `` `wyckoff model default <id>` `` | 设置默认模型 |
+| `` `wyckoff model fallback <id>` `` | 设置 fallback（备用模型） |
+| `` `wyckoff model cost <id> --input-per-1m N --output-per-1m N --context-window N` `` | 配置成本和 context window（上下文窗口）元数据 |
 | `wyckoff model usage --days N` | 汇总最近 N 天的本地模型用量和估算成本 |
 
 模型元数据来源：
