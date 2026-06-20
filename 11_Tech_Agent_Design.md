@@ -313,22 +313,25 @@ CLI（命令行）当前注册 21 个工具：
 ### 4.1 触发判定与阈值计算 (Trigger & Threshold)
 为了防止多轮 ReAct 循环或大型工具数据爆发（Burst）时瞬间撑爆上下文，系统采用了保守的**动态预留安全垫（Safety Reserve）**策略：
 
-* **上下文窗口推断 (Context Window)**：优先读取用户通过 `wyckoff model cost` 显式配置的窗口值。若未配置，则通过 `infer_context_window()` 按模型名称映射默认窗口大小（如 Claude 为 200K、Gemini 为 1M、DeepSeek 为 64K）。
-  > [!NOTE]
-  > 安全垫的设立是为了给大模型的**回复内容、系统提示词、工具定义以及下一轮工具调用的临时返回数据**预留出充足的空白空间。如果把上下文塞到 100% 满才压缩，大模型将直接因为没有空间说话而报错中断。
+1. **上下文窗口推断 (Context Window)**：优先读取用户通过 `wyckoff model cost` 显式配置的窗口值。若未配置，则通过 `infer_context_window()` 按模型名称映射默认窗口大小（如 Claude 为 200K、Gemini 为 1M、DeepSeek 为 64K）。
 
-  安全垫的估算公式（使用 `0.25` 代替 `%` 符号以避免 GitHub 渲染解析报错）：
-  
-  $$\text{Reserve} = \min\left(\max(16384, \min(\text{ContextWindow} \times 0.25, 32768)), \frac{\text{ContextWindow}}{2}\right)$$
-  
-  **通俗理解这个公式**：
-  1. 我们期望在上下文窗口中，**预留 25%** 的空间不放历史记录。
-  2. 为了防止小窗口模型的 25% 空间太少，系统规定了安全垫的**硬性最低保底值为 16,384**。
-  3. 为了防止极大型窗口模型（如 Gemini 的 1M 窗口）预留的 25% 空间过大造成浪费（250K），安全垫的**最高上限硬性限制在 32,768**。
-  4. 同时，为了防止在极小窗口模型中安全垫过大，安全垫的**最高上限绝不能超过窗口大小的一半**。
+> [!NOTE]
+> 安全垫的设立是为了给大模型的**回复内容、系统提示词、工具定义以及下一轮工具调用的临时返回数据**预留出充足的空白空间。如果把上下文塞到 100% 满才压缩，大模型将直接因为没有空间说话而报错中断。
 
-* **压缩触发条件 (Compaction Trigger)**：
-  系统使用 `estimate_tokens()` 实时估算当前整个对话队列占用的空间。一旦当前对话体积超过了 **“触发阈值（$\text{ContextWindow} - \text{Reserve}$）”**，系统就会判定“空间不够了”，立刻启动上下文压缩管线。
+#### 安全垫的估算公式
+
+使用 `0.25` 代替 `%` 符号以避免 GitHub 渲染解析报错：
+
+$$\text{Reserve} = \min\left(\max(16384, \min(\text{ContextWindow} \times 0.25, 32768)), \frac{\text{ContextWindow}}{2}\right)$$
+
+**通俗理解这个公式**：
+* 我们期望在上下文窗口中，**预留 25%** 的空间不放历史记录。
+* 为了防止小窗口模型的 25% 空间太少，系统规定了安全垫的**硬性最低保底值为 16,384**。
+* 为了防止极大型窗口模型（如 Gemini 的 1M 窗口）预留的 25% 空间过大造成浪费（250K），安全垫的**最高上限硬性限制在 32,768**。
+* 同时，为了防止在极小窗口模型中安全垫过大，安全垫的**最高上限绝不能超过窗口大小的一半**。
+
+2. **压缩触发条件 (Compaction Trigger)**：
+   系统使用 `estimate_tokens()` 实时估算当前整个对话队列占用的空间。一旦当前对话体积超过了 **“触发阈值（$\text{ContextWindow} - \text{Reserve}$）”**，系统就会判定“空间不够了”，立刻启动上下文压缩管线。
 
 | 模型类别 | 窗口容量 (Context Window) | 预留缓冲 (Reserve) | 压缩触发阈值 (Threshold) |
 |---|---:|---:|---:|
@@ -348,9 +351,9 @@ CLI（命令行）当前注册 21 个工具：
    如果切分出来的首条消息其 `role == "tool"`，系统会自动向前滑动移动指针，避免 tail 队列从中间截断工具结果。
 3. **前置工具调用追溯对齐 ([_expand_tail_for_tool_refs](file:///Users/youngcan/stock/Wyckoff-Analysis/cli/compaction.py#L290))**：
    对于所有被划分在 `tail` 内部的 `tool` 返回消息，系统会检查其关联的 `tool_call_id`。如果发起该调用的 `assistant` 消息被分到了 `head`，系统会**强行向左拓宽 `tail` 的边界**，将该 `assistant` 消息拉入 `tail` 范围中。
-   
-   > [!IMPORTANT]
-   > 这彻底避免了“孤儿工具返回结果”导致的 API 语法协议报错（例如：`tool response must follow assistant message with tool calls`）。
+
+> [!IMPORTANT]
+> 前置工具追溯对齐彻底避免了“孤儿工具返回结果”导致的 API 语法协议报错（例如：`tool response must follow assistant message with tool calls`）。
 
 ---
 
