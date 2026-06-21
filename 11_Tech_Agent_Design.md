@@ -652,6 +652,7 @@ flowchart TD
     U["当前用户消息"] --> C["解析股票代码 / 股票名称"]
     U --> K["抽取中文关键词"]
     U --> F["FTS5 全文检索"]
+    U --> A["历史归档检索 (search_context_archives)"]
     C --> S["代码精确匹配"]
     K --> L["关键词 LIKE 匹配"]
     F --> R["混合排序 + 类型半衰期"]
@@ -660,9 +661,13 @@ flowchart TD
     R --> P["Persona / Preference 置顶"]
     P --> D["按 id 去重"]
     D --> I["注入 relevant-memories"]
+    A --> AR["提取匹配归档引用 (archive_recall_lines)"]
+    AR --> ARC["追加 # 压缩归档"]
+    I --> OUT["合并后的记忆上下文"]
+    ARC --> OUT
 ```
 
-召回由 `build_memory_context()`（`cli/memory.py`）驱动，底层实现在 `search_memory_hybrid()`（`integrations/local_db.py`）。每次用户发送消息，系统先把 6 位代码和本地股票名称解析成确定性 `codes`，再启动三路独立检索管道，结果合并后经股票作用域过滤和时间衰减加权排序。
+召回由 `build_memory_context()`（`cli/memory.py`）驱动，底层实现在 `search_memory_hybrid()`（`integrations/local_db.py`）以及 `cli/context_archive.py`。每次用户发送消息，系统先把 6 位代码和本地股票名称解析成确定性 `codes`，再并行启动四路独立检索管道，结果进行合并、去重、过滤和追加排序。
 
 股票作用域过滤是防止错召的关键：
 
@@ -670,7 +675,7 @@ flowchart TD
 - 当前问题没有明确股票时，带 `codes` 的单股记忆不参与召回。例如“我想建仓科技”不会因为“科技”两个字召回“长信科技”的单股记忆。
 - `科技`、`白酒` 这类词属于板块/主题，不等同于股票名；它们可以作为未来主题记忆的实体，但不能靠股票代码确定性召回。
 
-#### 三路检索管道
+#### 四路检索管道
 
 **管道一：FTS5 全文检索（权重 0.8）**
 
@@ -707,7 +712,24 @@ WHERE codes LIKE '%300750%'
 
 对每个关键词做 `content LIKE %keyword%`，多词 OR 合并查询，命中任意一词即得分。权重最低，用于兜底覆盖 FTS5 未建索引的边角情况。
 
+**管道四：历史归档元数据检索（Context Archive Recall）**
+
+在上下文压缩发生后，历史高保真消息已移出活跃上下文，被持久化为本地 `context_archive/{session_id}/{compaction_id}.jsonl`。为防止信息永久丢失，系统利用元数据进行召回：
+
+1. **提取关键词**：系统将用户当前消息提取股票代码及 2-gram 中文词，构建为查询项集合。
+2. **元数据匹配**：扫描当前 session 下（或全局）所有 `.json` 元数据索引文件，通过 `_meta_score` 算法计算查询项在元数据的 `compaction_id`、`summary`、`codes`、`files` 和 `keywords` 字段中的匹配交集数量。
+3. **加权排序**：匹配交集得分大于 0 的元数据记录，按照匹配得分及 `created_at` 时间戳降序排序，筛选出排名前 2 的归档元数据记录（通过 `archive_recall_lines`）。
+4. **注入上下文**：归档不参与传统 memory 混排，而是在内存拼接时单独作为一个 `# 压缩归档` 部分注入：
+   ```markdown
+   # 压缩归档
+   - archive://default/ctx_20260621120000_abcd12345678 [002594]：关于比亚迪突破120日均线的建仓位置讨论与策略规划。
+   ```
+5. **主动恢复（Recovery）**：
+   如果 Agent 发现用户提到了归档中涉及的旧内容（例如“我们上次谈到比亚迪突破120日线，那个具体策略是什么”），由于上下文中有 `# 压缩归档` 下的具体 URI `archive://...`，Agent 可以主动使用 `query_history(source="archive", archive_ref="archive://default/ctx_...")` 工具读取该归档下的完整消息流以了解详细历史，实现无缝的历史接力。
+
 #### 结果合并：取最高分，不叠加
+
+针对数据库召回的 L1/L2 记忆（FTS5、代码精确、中文关键词）：
 
 ```python
 candidates: dict[int, dict] = {}   # key = 记忆 id
@@ -736,7 +758,8 @@ $$\mathrm{finalScore} = \mathrm{baseScore} \times 2^{-\mathrm{ageDays}/\mathrm{h
 | `stock_opinion` / `market_view` / `fact` | 14 天 | 30-45 天 |
 | `preference` / `persona` | 不衰减 | 长期保留 |
 
-这样做的目的，是让阶段性单股判断和交易剧本更快让位于新反馈；用户的长期禁忌和风险边界仍然稳定保留。
+这样做的目的，是让阶段性单股判断和交易剧本更快让位于新反馈；用户的长期偏好和风险边界仍然稳定保留。
+
 
 #### 什么内容应该进记忆
 
