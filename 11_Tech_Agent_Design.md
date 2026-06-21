@@ -405,11 +405,26 @@ flowchart TD
 * **重组**：生成完毕后，原 `messages` 被替换为一条带 `[对话摘要]`、`[动态保留片段]`、`[可恢复归档]` 的首发 `user` 消息与一条接续的 `assistant` 消息，再无缝衔接上完全没有受损的 `tail` 队列。
 
 ```python
-# 压缩后最终 messages 结构
+# 压缩后重组的 messages 结构实例（拼接：[对话摘要] + [动态保留片段] + [可恢复归档] + [未受损的 Tail]）
 messages = [
-    {"role": "user", "content": "[对话摘要]\n...\n[动态保留片段]\n...\n[可恢复归档]\n- archive://session/ctx_xxx"},
-    {"role": "assistant", "content": "好的，我已了解之前的对话上下文，请继续。"}
-] + tail
+    {
+        "role": "user",
+        "content": (
+            "[对话摘要]\n"
+            "用户指示分析平安银行(000001)的量价形态。Agent调用了analyze_stock工具并获得了最新分析结果。\n\n"
+            "[动态保留片段]\n"
+            "- #14 user: 平安银行(000001)的入场位应该设在哪里？\n"
+            "- #18 tool: execute_backtest 失败，报错 No data found...\n\n"
+            "[可恢复归档]\n"
+            "- archive://session_id/ctx_20260620173727_abcd1234\n"
+            "- 涉及标的：000001, 603373"
+        )
+    },
+    {
+        "role": "assistant",
+        "content": "好的，我已了解之前的对话上下文，请继续。"
+    }
+] + tail  # 无缝衔接上完全没有受损的最近对话现场
 ```
 
 ---
