@@ -31,7 +31,7 @@ Step2（全市场筛选）→ Step2.5（信号确认）→ Step3（AI 研报）�
 
 ```mermaid
 flowchart LR
-  A["Wyckoff Funnel<br/>17:17"] --> B["Step2<br/>五层漏斗"]
+  A["Wyckoff Funnel<br/>17:17"] --> B["Step2<br/>主线漏斗"]
   B --> C["Step3<br/>AI 研报"]
   C --> D["Step4<br/>OMS 决断"]
   D --> E["signal_observations<br/>记录信号样本"]
@@ -40,11 +40,13 @@ flowchart LR
   G --> H["下一轮漏斗<br/>动态策略读取"]
 ```
 
-### Step2：Wyckoff 漏斗
+### Step2：主线漏斗
 
-- 入口：`core/funnel_pipeline.py`
+- 入口：`workflows/wyckoff_funnel.py`
 - 核心引擎：`core/wyckoff_engine.py`（纯计算，不做网络请求）
-- 五层筛选：L1 基础过滤 → L2 六通道强弱 → L3 板块共振 → L4 威科夫触发 → L5 退出信号
+- 主线引擎：`core/mainline_engine.py`（概念热度、主题雷达、财务质量、timing gate）
+- 多车道筛选：L1 基础过滤 → L2 八通道强度 → Mainline / Candidate Lane → L3 行业/概念共振 → L4 威科夫触发 → L5 退出信号
+- 正式推荐还需 AI 复核、信号确认、尾盘二次确认和 OMS 风控
 - 结果推送飞书
 
 ### Step2.5：信号确认
@@ -138,7 +140,7 @@ CLI（命令行）/ MCP（模型上下文协议）的业务工具实现主要在
 | `portfolio` | 查看持仓 / 批量健康扫描 |
 | `update_portfolio` | 增删改持仓 |
 | `get_market_overview` | 大盘水温 |
-| `screen_stocks` | 五层漏斗筛选 |
+| `screen_stocks` | 主线漏斗筛选 |
 | `generate_ai_report` | AI 研报 |
 | `generate_strategy_decision` | 持仓决策 |
 | `query_history` | 查历史推荐/信号/尾盘记录 |

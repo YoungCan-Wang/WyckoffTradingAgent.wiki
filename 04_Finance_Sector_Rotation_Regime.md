@@ -2,7 +2,7 @@
 
 A 股最显著的特征之一：**板块一日游**。今天涨停的行业明天就哑火，资金一天一换。
 
-本篇记录系统如何应对这种快速轮动，以及大盘水温仓位控制的实证依据。板块、水温、watch_score 等术语定义见主仓库 [GLOSSARY.md](https://github.com/YoungCan-Wang/WyckoffTradingAgent/blob/main/GLOSSARY.md)，这里重点讲系统为什么这样调参。
+本篇记录系统如何应对这种快速轮动，以及大盘水温仓位控制的实证依据。板块、水温、watch_score、mainline_score 等术语定义见主仓库 [GLOSSARY.md](https://github.com/YoungCan-Wang/WyckoffTradingAgent/blob/main/GLOSSARY.md)，这里重点讲系统为什么这样调参。
 
 ---
 
@@ -27,6 +27,7 @@ A 股最显著的特征之一：**板块一日游**。今天涨停的行业明�
 - `hot_bonus`（热门板块加分）从 0.05 降至 0.02
 - 新增 3 日动量因子 q3，快速感知方向变化
 - 板块强度公式从 `0.7×q20 + 0.3×q5` 改为 `0.4×q20 + 0.3×q5 + 0.3×q3`
+- 板块连续性报告写入概念热度历史，供主线引擎判断“延续主线”还是“一日游”
 
 ### 降低非热门板块门槛
 
@@ -37,6 +38,18 @@ A 股最显著的特征之一：**板块一日游**。今天涨停的行业明�
 | 核心热门板块 | 在当日 Top 热门列表 | 直通 |
 | 次优板块 | 在保留板块集但非核心 | 个股强度 ≥ 0.60 |
 | 超强个股 | 无视板块限制 | 个股强度 ≥ 0.80 |
+
+### 增加主线发现，而不是追热点
+
+旧版 L3 容易把板块理解成“今天涨得多的行业”。新版把它拆成两件事：
+
+| 模块 | 解决的问题 |
+|------|------------|
+| `sector_rotation` | 今日市场状态和板块水温，用来调仓位和惩罚高潮/派发 |
+| `theme_radar` | 中长线主题雷达，用概念热度历史和候选强度识别持续主线 |
+| `mainline_engine` | 把主题内核心票放入候选池，再用 timing gate 判断是否可买 |
+
+因此，主线票不是因为“概念热”就买，而是先进入视野，再等待回踩 MA20、平台再突破或缩量强承接。
 
 ---
 
@@ -84,7 +97,7 @@ A 股最显著的特征之一：**板块一日游**。今天涨停的行业明�
 
 ## 5. watch_score 评分公式
 
-系统给每只候选股打一个综合分，排序后取 Top-N：
+传统 Wyckoff 候选会计算 `watch_score`，排序后取 Top-N：
 
 ```
 watch_score = 0.25×q20 + 0.20×q5 + 0.05×q3
@@ -101,7 +114,7 @@ watch_score = 0.25×q20 + 0.20×q5 + 0.05×q3
 | trigger_q | 威科夫信号质量排名 | **0.30**（第一权重） |
 | hot_bonus | 热门板块加分 | 0.02 |
 
-威科夫信号质量（trigger_q）是最大权重——这符合系统"以量价结构为核心"的定位。
+威科夫信号质量（trigger_q）是最大权重，这符合传统候选“以量价结构为核心”的定位。主线候选则另算 `mainline_score = theme_score + stock_role_score + quality_score + timing_score`，其中 timing 未过关时只能观察。
 
 ---
 
@@ -110,8 +123,8 @@ watch_score = 0.25×q20 + 0.20×q5 + 0.05×q3
 | 文件 | 内容 |
 |------|------|
 | `core/sector_rotation.py` | 板块状态判定和 `SECTOR_STATE_SCORE_BONUS` |
-| `core/wyckoff_engine.py` | L3 `layer3_sector_resonance()` |
-| `scripts/wyckoff_funnel.py` | watch_score 计算 |
-| `scripts/backtest_runner.py` | `REGIME_POSITION_RATIO` |
-| `scripts/sector_continuity_report.py` | 板块延续性报告 |
-| `scripts/theme_radar_job.py` | 中长线主题雷达任务 |
+| `core/wyckoff_engine.py` | L3 `layer3_sector_resonance()` 和行业/概念共振 |
+| `core/mainline_engine.py` | 主线候选评分、状态分类和 timing gate |
+| `core/theme_radar.py` | 中长线主题雷达和主题候选池 |
+| `workflows/sector_continuity_runtime.py` | 板块延续性报告和概念热度历史 |
+| `workflows/wyckoff_funnel.py` | 主漏斗编排与报告指标 |

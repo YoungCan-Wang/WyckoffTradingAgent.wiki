@@ -29,7 +29,8 @@
 |------|---------|----------|--------|
 | Premarket Risk | 周一-周五 08:20 | `20 0 * * 1-5` | `scripts/premarket_risk_job.py` |
 | Wyckoff Funnel HK | 周一-周五 16:35 | `35 8 * * 1-5` | `scripts/market_funnel_job.py --market hk` |
-| Wyckoff Funnel | 周一-周五 17:17 | `17 9 * * 1-5` | `scripts/daily_job.py` |
+| Sector Continuity Report | 周一-周五 16:10 | `10 8 * * 1-5` | `scripts/sector_continuity_report.py` |
+| Wyckoff Funnel | 周日-周四 17:17 | `17 9 * * 0-4` | `scripts/daily_job.py` |
 | Review List Replay | 周一-周五 19:25 | `25 11 * * 1-5` | `scripts/review_list_replay.py` |
 | Theme Radar Weekly | 周五 21:10 | `10 13 * * 5` | `scripts/theme_radar_job.py` |
 | Pattern Replay Reprice | 周一-周五 23:00 | `0 15 * * 1-5` | `scripts/recommendation_tracking_reprice_job.py` |
@@ -37,13 +38,13 @@
 | Wyckoff Funnel US | 周二-周六 05:35 | `35 21 * * 1-5` | `scripts/market_funnel_job.py --market us` |
 | US Recommendation Performance | 周二-周六 06:15 | `15 22 * * 1-5` | `scripts/us_recommendation_performance_job.py` |
 | DB Maintenance | 周二-周六 06:20 | `20 22 * * 1-5` | `scripts/db_maintenance.py` |
-| Backtest Grid | 每月 UTC 1/15 日 20:00，北京时间次日 04:00 | `0 20 1,15 * *` | `scripts/backtest_runner.py` |
+| Backtest Grid | 手动触发 | 无 schedule | `scripts/backtest_runner.py` |
 
 ### 手动触发任务
 
 | 任务 | 触发方式 | 主脚本 |
 |------|----------|--------|
-| Tail Buy | `workflow_dispatch` | `scripts/tail_buy_intraday_job.py` |
+| Tail Buy | `workflow_dispatch`，日常 14:45 可由外部自动化触发 | `scripts/tail_buy_intraday_job.py` |
 | Holding Diagnosis | `workflow_dispatch` | `scripts/holding_diagnosis_job.py` |
 | Sector Continuity Report | `workflow_dispatch` | `scripts/sector_continuity_report.py` |
 | Step4 From Supabase | `workflow_dispatch` | `scripts/step4_from_supabase.py` |
