@@ -45,7 +45,9 @@ flowchart LR
 - 入口：`workflows/wyckoff_funnel.py`
 - 核心引擎：`core/wyckoff_engine.py`（纯计算，不做网络请求）
 - 主线引擎：`core/mainline_engine.py`（概念热度、主题雷达、财务质量、timing gate）
-- 多车道筛选：L1 基础过滤 → L2 八通道强度 → Mainline / Candidate Lane → L3 行业/概念共振 → L4 威科夫触发 → L5 退出信号
+- 多车道筛选：L1 基础过滤（生产默认 25 亿市值、4000 万日均成交额）→ L2 八通道强度 → Mainline / Candidate Lane → L3 行业/概念共振 → L4 威科夫触发 → L5 退出信号
+- 数据质量门禁：OHLCV/市值覆盖率至少 95%，请求财务指标时财务覆盖率至少 90%；不足则 `degraded + observe_only`
+- 诊断输出：报告展示 RPS universe、OHLCV 数据源分布，以及 L1-L4 各层输入、通过、淘汰数量和原因
 - 正式推荐还需 AI 复核、信号确认、尾盘二次确认和 OMS 风控
 - 结果推送飞书
 
