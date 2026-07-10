@@ -81,11 +81,11 @@ A 股最显著的特征之一：**板块一日游**。今天涨停的行业明�
 
 | 水温 | 含义 | 系统动作 |
 |------|------|---------|
-| NEUTRAL | 均线健康，正常市况 | 正常筛选 |
-| RISK_ON | 趋势主导、风险偏好高 | 趋势配额更重，保留追强但防极端过热 |
-| PANIC_REPAIR | 暴跌后反弹，方向不明 | 只允许少量复核，不自动开仓 |
-| BEAR_REBOUND | 弱市反弹 | 只观察修复质量 |
-| RISK_OFF / CRASH | 趋势转弱或广度断崖 | 执行闸门限制新仓 |
+| NEUTRAL | 均线健康，正常市况 | `mainline_active`：主线/趋势优先，正式 Trend5 / Accum1 |
+| RISK_ON | 短线过热 | `overheat_shadow`：保留 Trend5 / Accum1 AI/shadow 研究，禁止正式推荐和新开仓 |
+| PANIC_REPAIR / BEAR_REBOUND | 暴跌后修复，方向不明 | 只允许少量 AI 复核，不写正式推荐，不新开仓 |
+| RISK_OFF | 均线空头排列，趋势向下 | 仅影子观察，不送 AI，不新开仓 |
+| CRASH / BLACK_SWAN | 广度断崖或盘前极端风险 | 禁止新开仓，只处理持仓风控 |
 
 ### 实测验证（2025-10 至 2026-04）
 
@@ -129,6 +129,8 @@ watch_score = 0.25×q20 + 0.20×q5 + 0.05×q3
 | `core/sector_rotation.py` | 板块状态判定和 `SECTOR_STATE_SCORE_BONUS` |
 | `core/wyckoff_engine.py` | L3 `layer3_sector_resonance()` 和行业/概念共振 |
 | `core/mainline_engine.py` | 主线候选评分、状态分类和 timing gate |
+| `core/market_trade_mode.py` | 水温到 AI / 推荐 / 执行权限的统一口径 |
+| `core/ai_candidate_allocation.py` | Trend / Accum 配额与 dynamic shadow |
 | `core/theme_radar.py` | 中长线主题雷达和主题候选池 |
 | `workflows/sector_continuity_runtime.py` | 板块延续性报告和概念热度历史 |
 | `workflows/wyckoff_funnel.py` | 主漏斗编排与报告指标 |

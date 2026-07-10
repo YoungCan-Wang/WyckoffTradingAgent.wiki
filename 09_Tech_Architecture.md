@@ -56,14 +56,14 @@ flowchart LR
 
 ### Step3：AI 批量研报
 
-- 入口：`core/batch_report.py`（daily_job 调用）/ `scripts/step3_batch_report.py`（独立运行）
+- 入口：`workflows/step3_batch_report.py`
 - 将候选股的结构化特征切片喂给大模型
 - 输出三阵营分类：逻辑破产 / 储备营地 / 起跳板
 - RAG（检索增强生成）防雷：命中负面新闻可一票否决
 
 ### Step4：持仓决断
 
-- 入口：`core/strategy.py`（daily_job 调用）/ `scripts/step4_rebalancer.py`（独立运行）
+- 入口：`workflows/step4_rebalancer.py`
 - 读取账户状态
 - 综合研报 + 持仓 + 风控，输出 EXIT/TRIM/HOLD/PROBE/ATTACK 指令
 - 推送到 Telegram
@@ -95,7 +95,7 @@ flowchart TD
 | 尾盘策略 | 规则打分 + LLM 复判，筛选尾盘买入 |
 | 形态复盘重定价 | 同步收盘价，计算累计收益 |
 | 信号反馈闭环 | 盘后验收 L4 信号表现，更新动态策略状态 |
-| 回测网格 | 18 组参数并行回测 |
+| 回测网格 | 跨周期精简 matrix，包含固定持有和风控退出对照 |
 | 港股 / 美股漏斗 | 独立 universe + TickFlow 批量日线扫描 |
 
 ---
@@ -161,7 +161,7 @@ CLI（命令行）栈还提供：`get_market_history`、`check_background_tasks`
 - 日线行情通过 `integrations/stock_hist_repository.py` 直接从数据源拉取，不再走 Supabase 行情缓存
 - Supabase 用于用户配置、持仓、形态复盘、市场信号、信号反馈、任务结果、主题雷达等业务数据
 - 本地 SQLite（本地轻量数据库）用于 CLI（命令行）离线状态、同步副本和记忆等本地能力
-- `data/market_universes/*.json` 维护 A 股 / 港股 / 美股 / ETF 的代码、名称和搜索元数据
+- `data/market_universes/*.txt` 维护港股 / 美股 / ETF universe 代码清单
 
 ---
 
