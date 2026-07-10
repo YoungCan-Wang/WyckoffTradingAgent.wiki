@@ -7,6 +7,7 @@
 - `screen_stocks`：全市场漏斗。
 - `generate_ai_report`：AI 深度研报。
 - `generate_strategy_decision`：攻防决策。
+- `evaluate_recommendation_events`：只读评估近期推荐事件及命中表现。
 - `run_backtest`：策略回测。
 
 执行方式：
@@ -21,7 +22,7 @@ flowchart TD
     D --> G["on_complete 完成回调注入通知"]
 ```
 
-任务内部可通过 `cli.progress` 上报 stage（阶段）、detail（细节）、progress（进度）。TUI 顶部的 `BackgroundTaskPanel`（后台任务面板）展示活跃任务，用户可以继续提问。
+任务内部可通过 `utils.progress` 上报 stage（阶段）、detail（细节）、progress（进度）。TUI 顶部的 `BackgroundTaskPanel`（后台任务面板）展示活跃任务，用户可以继续提问。
 
 ### 结构化系统通知 (`[SYSTEM NOTIFICATION]`)
 后台任务运行完毕后，系统通过注入 `[SYSTEM NOTIFICATION]` 的方式唤醒并驱动 Agent Loop：
@@ -31,21 +32,26 @@ flowchart TD
 ---
 
 
-### 7.3 后台任务唤醒与系统通知注入机制
+### 7.3 后台任务唤醒与 Workflow 等待边界
 
-- **非阻塞式轮询**：
-  耗时长任务（如全市场扫描 `screen_stocks`）会被注册为后台守护线程运行，立即返回 `task_id`。
-- **唤醒通知注入 (Notification Structure)**：
-  当后台任务完成后，后台管理器会在下一轮主 Agent 循环启动时，向会话最前端注入格式化的 `[SYSTEM NOTIFICATION]` 消息：
-  ```markdown
-  [SYSTEM NOTIFICATION - NOT USER INPUT]
+- 工具后台任务完成后先进入通知队列。TUI 空闲时立即唤醒 Agent；若当前 turn 正在运行，则在本轮结束后处理。
+- `[SYSTEM NOTIFICATION]` 会追加到消息尾部，不会插到会话最前端；系统通知 turn 本身不创建 scratchpad。
+- 整条动态 workflow 也可由 TUI 自动提交到后台运行，这与单个 `background=True` 工具是两层机制。
+- `WorkflowExecutor` 遇到返回 `task_id` 的后台工具时，会最多等待 45 秒尝试衔接结果；直接 `delegate_to_*` 不负责等待，仍由主 Agent 通过通知或 `check_background_tasks` 继续。
+
+通知格式示例：
+
+```markdown
+[SYSTEM NOTIFICATION - NOT USER INPUT]
+<system-reminder>
   <task-notification>
-  Task: screen_stocks (ID: task_202606211500) completed.
-  Result Summary: Found 4 candidate stocks matching Wyckoff Spring patterns.
-  Detailed data saved to scratchpad.
+    <task-id>task_202606211500</task-id>
+    <tool-name>screen_stocks</tool-name>
+    <status>completed</status>
+    <summary>Found 4 candidate stocks matching Wyckoff Spring patterns.</summary>
   </task-notification>
-  ```
-  通过前置 `[SYSTEM NOTIFICATION - NOT USER INPUT]` 前缀和 XML 标签，指示模型该输入并非来自真实用户，从而避免角色隐觉（Role Confusion），同时驱动模型对后台数据进行提炼，并主动告知用户结果。
+</system-reminder>
+```
 
 ---
 返回 [系列索引](11_Tech_Agent_Design)

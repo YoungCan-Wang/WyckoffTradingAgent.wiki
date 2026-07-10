@@ -1,7 +1,5 @@
 # (七) Sub-Agent 委派编排
 
-// 考虑是否采用multi agent机制 探讨
-
 Sub-agent（子智能体）基础设施在 `cli/sub_agents.py`，当前只有 CLI（命令行）/ TUI（终端图形界面）可用。
 
 当前采用的是 **Supervisor / tool-calling subagents** 模式：主 Agent 保持会话控制权，把子 Agent 当作高阶工具调用；子 Agent 只负责局部任务，执行完成后把结构化结果交还给主 Agent。
@@ -25,9 +23,9 @@ flowchart TD
     DR --> M
 ```
 
-这不是 handoff（交接控制权）：子 Agent 不接管后续对话。也不是 parallel workers（并发子 Agent 汇总）：当前没有同时启动多个子 Agent 再统一投票/汇总的编排器。
+这不是 handoff（交接控制权）：子 Agent 不接管后续对话。三个公开 `delegate_to_*` 工具本身是同步单委派；并行 task agent 由动态 `WorkflowExecutor` 负责，而不是由 direct delegate 工具启动。
 
-三个内置角色的治理参数：
+三个公开角色的治理参数：
 
 | Sub-agent（子智能体） | 职责 | 总超时 | 单工具超时 | 最大工具轮次 | 输入预算 | 输出预算 |
 |---|---|---:|---:|---:|---:|---:|
@@ -37,11 +35,13 @@ flowchart TD
 
 工具白名单：
 
-- `research`：`search_stock_by_name`、`analyze_stock`、`get_market_overview`、`get_market_history`、`query_history`、`screen_stocks`、`run_backtest`、`check_background_tasks`
+- `research`：`search_stock_by_name`、`analyze_stock`、`get_market_overview`、`get_market_history`、`query_history`、`screen_stocks`、`evaluate_recommendation_events`、`run_backtest`、`check_background_tasks`
 - `analysis`：`analyze_stock`、`portfolio`、`get_market_overview`、`get_market_history`、`generate_ai_report`
 - `trading`：`portfolio`、`generate_strategy_decision`、`analyze_stock`、`get_market_overview`、`get_market_history`
 
 主 Agent 通过 `delegate_to_research`、`delegate_to_analysis`、`delegate_to_trading` 调用子 Agent。
+
+动态 workflow 另外使用内部 `WORKFLOW_TASK_AGENT`。Planner 最多生成 24 个 task；同一 phase 内无依赖 task 最多 16 路并行，有 `depends_on` 的 task 按依赖批次执行。它不作为第四个公开 delegate 工具暴露给模型。
 
 实现要点：
 
@@ -66,6 +66,7 @@ flowchart TD
     "elapsed": 12.3,
     "rounds": 3,
     "tool_calls": ["get_market_overview", "analyze_stock"],
+    "background_task_ids": [],
     "context_truncated": false,
     "result_truncated": false,
     "error": "",
@@ -100,7 +101,7 @@ flowchart TD
 - 子 Agent 返回的是压缩后的局部结论，不把完整工具过程和大段原始材料重新塞回主 Agent。
 - 如果 `context_truncated=true` 或 `result_truncated=true`，主 Agent 应该把结论视为预算内摘要；需要精确字段时应重新调用工具或查看 scratchpad。
 
-需要区分的是：子 Agent 不是后台 worker（后台工作进程）。`delegate_to_*` 本身是同步工具调用；如果子 Agent 内部调用 `screen_stocks`、`generate_ai_report`、`generate_strategy_decision`、`run_backtest` 这类 `background=True` 工具，这些长任务会被提交给 `BackgroundTaskManager` 并立即返回 `task_id`。子 Agent 不负责等待后台任务跑完，后续由主 Agent 通过 `check_background_tasks` 或系统通知继续衔接。
+需要区分的是：直接 `delegate_to_*` 不是后台 worker（后台工作进程）。如果它内部调用 `screen_stocks`、`generate_ai_report`、`generate_strategy_decision`、`evaluate_recommendation_events`、`run_backtest` 这类 `background=True` 工具，结果会立即返回 `task_id`，子 Agent 不等待完成，后续由主 Agent 通过 `check_background_tasks` 或系统通知衔接。动态 `WorkflowExecutor` 则会对 step 返回的后台任务最多等待 45 秒，这是另一条执行路径。
 
 这个设计把“主 Agent 负责路由、规划、预算和最终回答”和“子 Agent 专注单类任务”拆开，减少复杂投研任务把主会话上下文搅乱。
 

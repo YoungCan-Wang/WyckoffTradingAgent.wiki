@@ -23,7 +23,7 @@ WyckoffAgent 有两种运行模式：**定时管线**（自动跑，无人值守
 
 ## 1. 定时管线（GitHub Actions）
 
-每天自动执行的批处理流水线，由 `scripts/daily_job.py` 串联：
+每天自动执行的批处理流水线以 `scripts/daily_job.py` 为 CLI 入口，实际编排在 `workflows/daily_job.py`：
 
 ```
 Step2（全市场筛选）→ Step2.5（信号确认）→ Step3（AI 研报）→ Step4（持仓决断）
@@ -53,7 +53,7 @@ flowchart LR
 
 ### Step2.5：信号确认
 
-- L4 触发信号需经 1-3 天价格确认后才进入操作池
+- L4 触发信号按类型使用 2-3 天 TTL；趋势/主线候选可在信号后 0-1 天快速确认
 - 防止"假信号"直接触发买入
 
 ### Step3：AI 批量研报
@@ -112,28 +112,28 @@ flowchart TD
 - UI：`cli/tui.py`（全屏终端界面）
 - Agent Loop：`cli/runtime.py`；`cli/agent.py` 保留为兼容旧调用点的薄封装
 - Provider（模型适配层）：`cli/providers/`（OpenAI-compatible，OpenAI 兼容接口；支持多模型切换和 fallback（故障切换））
-- 工具：`cli/tools.py` 暴露 21 个 Tool Schema（工具定义）；其中 20 个由 `_register_tools()` 绑定执行函数，`check_background_tasks` 由 `ToolRegistry.execute()` 特判返回后台任务状态
+- 工具：`cli/tools.py` 暴露 22 个 Tool Schema（工具定义）；其中 21 个由 `_register_tools()` 绑定执行函数，`check_background_tasks` 由 `ToolRegistry.execute()` 特判返回后台任务状态
 - 特有能力：后台任务、分层 Agent 记忆（L1 原子 / L2 场景 / L3 画像）、上下文压缩、Skills 扩展
 
 ### React Web（网页端）栈（主力 Web 端）
 
 - 前端：`web/apps/web/`
-- Agent（智能体）：`web/apps/web/src/lib/chat-agent.ts`
+- Agent API（智能体接口）：`web/apps/api/src/routes/chat.ts`；前端状态与请求入口在 `web/apps/web/src/features/reading-room/chat-state.ts`
 - 运行时：Vercel AI SDK（Vercel 的 AI 工具包）`streamText`（流式文本生成），`stopWhen: stepCountIs(10)` 控制最多 10 步工具循环
-- 边缘代理：Cloudflare Pages Functions
-- 工具：13 个 Web（网页端）工具（不含命令执行、读写文件、委派子 Agent 等本地能力）
+- 运行环境：Cloudflare Worker（`web/apps/api/wrangler.toml`）
+- 工具：14 个 Web（网页端）工具（不含命令执行、读写文件、委派子 Agent 等本地能力）
 
 ### MCP Server（模型上下文协议服务）栈
 
 - 入口：`mcp_server.py`
 - 协议：FastMCP / stdio（标准输入输出通信）
 - 定位：给 Claude Code、Cursor 等外部 Agent 暴露 Wyckoff 工具
-- 工具：当前注册 15 个 MCP tool，按本地历史、行情/引擎、用户数据/LLM 三层权限分组
+- 工具：当前注册 15 个 MCP tool，按历史查询、行情/引擎、用户数据/LLM 三类能力分组；历史查询会本地优先并按能力远端兜底，并非纯本地权限层
 - 注意：MCP（模型上下文协议）只提供单次工具调用，不负责多轮对话编排
 
 ### 业务工具能力
 
-CLI（命令行）/ MCP（模型上下文协议）的业务工具实现主要在 `agents/chat_tools.py`，CLI 的注册、审批、后台任务和 Tool Schema（工具定义）在 `cli/tools.py`。Web（网页端）在 `web/apps/web/src/lib/chat-agent.ts` 中封装自己的工具名，并复用 `web/apps/web/src/lib/chat-tools.ts` 的执行函数。
+CLI（命令行）/ MCP（模型上下文协议）的 Python 业务工具分布在 `agents/*_tools.py`，`agents/chat_tools.py` 是聚合导出层；CLI 的注册、审批、后台任务和 Tool Schema（工具定义）在 `cli/tools.py`。Web（网页端）在 `web/apps/api/src/routes/chat.ts` 注册工具，执行函数来自 `web/packages/shared/src/chat-tools.ts`，不与 Python 工具层共享实现。
 
 | 工具 | 能力 |
 |------|------|
@@ -146,9 +146,10 @@ CLI（命令行）/ MCP（模型上下文协议）的业务工具实现主要在
 | `generate_ai_report` | AI 研报 |
 | `generate_strategy_decision` | 持仓决策 |
 | `query_history` | 查历史推荐/信号/尾盘记录 |
+| `evaluate_recommendation_events` | 只读评估近期推荐事件及命中表现 |
 | `run_backtest` | 回测 |
 
-CLI（命令行）栈还提供：`get_market_history`、`check_background_tasks`、`ask_user`、`execute_skill`、`delegate_to_research`、`delegate_to_analysis`、`delegate_to_trading`、`exec_command`、`read_file`、`write_file`、`web_fetch`。其中 `exec_command`、`write_file`、`update_portfolio` 是高风险工具，需要运行时审批。
+CLI（命令行）栈还提供：`get_market_history`、`check_background_tasks`、`ask_user_question`、`execute_skill`、`delegate_to_research`、`delegate_to_analysis`、`delegate_to_trading`、`exec_command`、`read_file`、`write_file`、`web_fetch`。其中 `exec_command`、`write_file`、`update_portfolio` 是高风险工具，需要运行时审批。
 
 ---
 
@@ -174,4 +175,6 @@ CLI（命令行）栈还提供：`get_market_history`、`check_background_tasks`
 | 计算与 IO 分离 | `wyckoff_engine.py` 不做任何网络请求，只接受 DataFrame |
 | 容错降级 | 数据源链式降级、RAG（检索增强生成）失败不阻断主流程、合规简报降级为模板 |
 | 快照可复现 | 行情落盘为 snapshot（快照），回测全程离线回放 |
-| Loop 约束模型 | 即使模型不调用工具，loop guard 也会强制纠偏（详见第 11 篇） |
+| Loop 约束模型 | CLI direct 模式默认启用 Loop Guard；裸 `AgentRuntime` 可按参数关闭，workflow task 则按步骤声明必需工具（详见第 11 篇） |
+
+`main` 不包含 Streamlit 运行时代码；历史 Streamlit MVP 只保留在 `release/streamlit` 分支。

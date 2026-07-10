@@ -2,6 +2,8 @@
 
 欢迎来到 WyckoffAgent 知识库。
 
+当前同步基线为 `main` / Python package `0.9.156`。Streamlit 已从 `main` 退役，历史 MVP 仅保留在 `release/streamlit` 分支。
+
 本 Wiki 是项目的**方法论解释层**：它解释系统为什么这样设计、背后的交易逻辑是什么，以及哪些规则不能被 AI 推荐和短期收益带偏。
 
 阅读约定：页面里出现关键英文术语时，尽量采用 `英文（中文释义）` 的形式；如果遇到未解释的缩写，优先查主仓库 [GLOSSARY.md](https://github.com/YoungCan-Wang/WyckoffTradingAgent/blob/main/GLOSSARY.md)。
@@ -70,7 +72,7 @@
 10. [AI 集成策略](10_Tech_LLM_RAG_Integration) — 为什么不直接喂 K 线给大模型，以及 RAG（检索增强生成）防雷机制
 11. [Agent 设计专题](11_Tech_Agent_Design) — 流式输出、工具注册、上下文压缩、记忆系统、ReAct Loop（推理-行动循环）、后台任务、Skills（技能模板）、Provider（模型适配层）抽象
 12. [GitHub Actions 运维](12_Tech_Actions_Operations) — 定时任务排障、信号反馈闭环和动态策略开关
-13. [Python 工程实践](13_Tech_Python_Engineering) — 类型注解、IO/计算分离、向量化等设计原则
+13. [Python 工程实践](13_Tech_Python_Engineering) — 运行基线、计算/IO 分层、存储边界和质量门禁
 
 ---
 

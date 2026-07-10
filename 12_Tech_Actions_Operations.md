@@ -2,7 +2,7 @@
 
 本篇是定时任务排障指南——"任务为什么没跑"或"跑挂了怎么查"。
 
-当前 workflow 完整清单见 [docs/ARCHITECTURE.md](https://github.com/YoungCan-Wang/WyckoffTradingAgent/blob/main/docs/ARCHITECTURE.md)。
+当前 `main` 有 23 个 workflow：12 个定时任务、10 个仅手动任务和 1 个 CI。`.github/workflows/` 是完整清单的唯一真源；[docs/ARCHITECTURE.md](https://github.com/YoungCan-Wang/WyckoffTradingAgent/blob/main/docs/ARCHITECTURE.md) 只提供架构概览。
 
 ---
 
@@ -38,20 +38,24 @@
 | Wyckoff Funnel US | 周二-周六 05:35 | `35 21 * * 1-5` | `scripts/market_funnel_job.py --market us` |
 | US Recommendation Performance | 周二-周六 06:15 | `15 22 * * 1-5` | `scripts/us_recommendation_performance_job.py` |
 | DB Maintenance | 周二-周六 06:20 | `20 22 * * 1-5` | `scripts/db_maintenance.py` |
-| Backtest Grid | 手动触发 | 无 schedule | `scripts/backtest_runner.py` |
+| Strategy Reflection | 周二-周六 00:10 | `10 16 * * 1-5` | `scripts/strategy_reflection_job.py` |
 
 ### 手动触发任务
 
 | 任务 | 触发方式 | 主脚本 |
 |------|----------|--------|
-| Tail Buy | `workflow_dispatch`，日常 14:45 可由外部自动化触发 | `scripts/tail_buy_intraday_job.py` |
+| Backtest Grid CN | `workflow_dispatch` | `python -m scripts.backtest_runner` |
+| Backtest Grid HK | `workflow_dispatch` | `scripts/hk_backtest_strategy_replay.py` |
+| Backtest Grid US | `workflow_dispatch` | `scripts/us_backtest_strategy_replay.py` |
+| Tail Buy | `workflow_dispatch`，日常 14:40 可由外部自动化触发 | `scripts/tail_buy_intraday_job.py` |
 | Holding Diagnosis | `workflow_dispatch` | `scripts/holding_diagnosis_job.py` |
-| Sector Continuity Report | `workflow_dispatch` | `scripts/sector_continuity_report.py` |
+| Recommendation Backfill | `workflow_dispatch` | `scripts/backfill_recommendation_tracking.py` |
 | Step4 From Supabase | `workflow_dispatch` | `scripts/step4_from_supabase.py` |
 | Web Quant Jobs | `workflow_dispatch` | `scripts/web_background_job.py` |
 | Wyckoff Input Preview | `workflow_dispatch` | `scripts/daily_job.py` preview mode |
 | Single Symbol Funnel Diagnosis | `workflow_dispatch` | `scripts/single_symbol_funnel_diagnosis.py` |
-| Backtest Grid US | `workflow_dispatch` | `scripts/us_backtest_strategy_replay.py` |
+
+上表只列“没有 schedule”的 workflow。12 个定时任务也全部支持 `workflow_dispatch`，可在 Actions 页面手动补跑；`CI` 由代码事件触发，单独计数。
 
 ### Wyckoff Funnel 与 Signal Feedback 的关系
 
@@ -61,10 +65,10 @@ sequenceDiagram
   participant DB as Supabase
   participant Feedback as Signal Feedback 23:30
   Funnel->>DB: 读取上一轮 health / registry
-  Funnel->>Funnel: 跑漏斗、AI 研报、OMS
+  Funnel->>Funnel: 跑漏斗、AI 研报、OMS、尾盘 post_close_review
   Funnel->>DB: 写 signal_observations
   Feedback->>DB: 读 signal_observations
-  Feedback->>DB: 写 outcomes / health / registry
+  Feedback->>DB: 写 outcomes / health / registry，并生成策略归因报告
   Note over DB,Funnel: 下一轮漏斗读取新的策略状态
 ```
 
@@ -74,25 +78,20 @@ sequenceDiagram
 
 ## 2. Secrets（密钥变量）配置
 
-### 必需
+不同 workflow 的必需配置不同，不能把某一组 Secret 说成全局必需：
 
-| Secret（密钥变量） | 用途 |
-|--------|------|
-| `FEISHU_WEBHOOK_URL` | 飞书推送 |
-| `GEMINI_API_KEY` | AI 研报模型 |
-| `TUSHARE_TOKEN` | A 股行情降级源 |
-| `TICKFLOW_API_KEY` | TickFlow A 股 / 港股 / 美股行情 |
+| 能力 | 配置要求 |
+|------|----------|
+| AI 研报 / Step4 / 尾盘复判 | 实际选择的 `STEP3_LLM_PROVIDER`、`STEP4_LLM_PROVIDER`、`TAIL_BUY_LLM_PROVIDER` 及 fallback 必须能解析出可用 API key 和 model；部分 provider 有内置默认 model / endpoint，只有无内置 endpoint 的兼容 provider 才需显式 base URL |
+| A 股行情 | TickFlow 优先，随后可降级到 Tushare、Akshare、Baostock、Efinance；`TUSHARE_TOKEN` 只是其中一个降级源 |
+| 港股 / 美股漏斗与尾盘盘中行情 | 依赖 `TICKFLOW_API_KEY`（以及需要时的 base URL） |
+| 云端持久化 / Step4 From Supabase | `SUPABASE_URL`、service role/key、`SUPABASE_USER_ID` 等对应 workflow 注入项 |
+| Telegram Step4 通知 | `TG_BOT_TOKEN`、`TG_CHAT_ID` |
+| 飞书通知 | `FEISHU_WEBHOOK_URL`；未配置时跳过通知，不应把整个计算任务判为不可运行 |
 
-### 可选
+RAG Actions 当前只把 `RAG_SEMANTIC_PROVIDER` 和 `RAG_SEMANTIC_VETO_ENABLED` 注入环境。所选 provider 必须能从普通 provider 配置解析出可用 API key / model，以及该 provider 所需的 endpoint；`RAG_SEMANTIC_API_KEY` / `MODEL` / `BASE_URL` 是代码支持的显式覆盖项，但 workflow 不会自动把同名 GitHub Secrets 映射进环境，除非先修改 workflow。
 
-| Secret（密钥变量） | 用途 |
-|--------|------|
-| `SUPABASE_URL` / `SUPABASE_SERVICE_ROLE_KEY` / `SUPABASE_USER_ID` | 云端持仓同步 |
-| `TG_BOT_TOKEN` / `TG_CHAT_ID` | Telegram 推送 |
-| `RAG_SEMANTIC_PROVIDER` / `RAG_SEMANTIC_API_KEY` / `RAG_SEMANTIC_MODEL` / `RAG_SEMANTIC_BASE_URL` | RAG（检索增强生成）防雷的可选语义否决模型；默认新闻检索走 akshare，无需额外 key |
-| `OPENAI_API_KEY` 或其它 `*_API_KEY` / `*_MODEL` / `*_BASE_URL` | 兼容 OpenAI 协议的备用模型 |
-
-注意：Actions 通过 Secrets 注入环境变量，和本地 `.env` 文件无关。
+注意：Actions 通过 Secrets / Variables 注入环境变量，和本地 `.env` 文件无关。
 
 ### Variables（普通配置变量）配置
 

@@ -47,7 +47,7 @@ AI 不直接看原始数据，也不直接下单。它夹在"已经过滤好的�
 
 ### A. 批量研报（生产主线，Step3）
 
-- 入口：`core/batch_report.py`
+- 入口：`workflows/step3_batch_report.py`
 - 输入：Step2 候选股 + 结构化特征切片
 - 输出：三阵营分类（逻辑破产 / 储备营地 / 起跳板）
 - 附产物：合规版市场观察简报（脱敏统计，不含个股代码）
@@ -55,7 +55,7 @@ AI 不直接看原始数据，也不直接下单。它夹在"已经过滤好的�
 ### B. 单股深度分析（交互场景）
 
 - CLI（命令行）/ MCP（模型上下文协议）实现：`agents/chat_tools.py` 的 `analyze_stock`
-- Web（网页端）实现：`web/apps/web/src/lib/chat-tools.ts` 的 `execAnalyzeStock`
+- Web（网页端）实现：`web/packages/shared/src/chat-tools.ts` 的 `execAnalyzeStock`
 - 核心诊断：`core/holding_diagnostic.py` + `core/wyckoff_engine.py`
 - Prompt（提示词）：`core/prompts.py`
 - 用途：用户指定一只股票，做深度威科夫结构分析
@@ -64,7 +64,7 @@ AI 不直接看原始数据，也不直接下单。它夹在"已经过滤好的�
 
 - 用途：围绕持仓、行情、信号做多轮对话
 - Agent 自主决定调用哪些工具、调用多少次
-- 工具层定义在 `agents/chat_tools.py`
+- Python 工具实现分布在 `agents/*_tools.py`，`agents/chat_tools.py` 负责聚合导出；Web 使用独立的 TypeScript 工具层
 
 ---
 
@@ -73,11 +73,12 @@ AI 不直接看原始数据，也不直接下单。它夹在"已经过滤好的�
 RAG（检索增强生成）的作用不是替代模型，而是**补充模型没有的实时信息**。
 
 流程：
-1. 对候选股检索近期新闻
-2. 匹配高风险关键词（立案、财务造假、债务违约、退市风险等）
-3. 命中 → 一票否决这只候选股
+1. 对候选股检索近期新闻。
+2. 匹配高风险关键词（立案、财务造假、债务违约、退市风险等）。
+3. 未命中关键词则放行；命中后进入 semantic veto（语义二判）。
+4. 语义模型明确判定为非负面时解除否决，否则拦截候选。
 
-实现位于 `integrations/rag_veto.py`。当前默认通过 akshare 拉取东方财富个股新闻，并支持可选的 semantic veto（语义否决）配置。即使新闻检索或语义判定失败，系统也会记录错误并跳过该候选的防雷拦截，不会阻断整条研报流水线。
+实现位于 `integrations/rag_veto.py`。当前默认通过 akshare 拉取东方财富个股新闻。失败语义按阶段区分：**新闻拉取失败时 fail-open（放行）**，避免外部新闻源故障阻断整条研报流水线；但已经命中负面关键词后，若语义模型缺配置、调用失败或返回无法解析，则 **fail-closed（保持否决）**。只有语义二判明确返回非负面才解除关键词否决。
 
 ---
 

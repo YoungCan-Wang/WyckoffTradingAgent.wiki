@@ -4,7 +4,7 @@
 
 ### 6.1 必须工具识别机制
 
-运行时会通过 `resolve_turn_expectation(messages)` 判断当前对话轮次是否必须调用某个工具（目前主要针对 `portfolio` 即持仓数据工具进行强制要求）。具体识别逻辑如下：
+运行时会通过 `resolve_turn_expectation(messages)` 判断当前对话轮次是否必须调用工具。当前覆盖持仓查询/诊断、全市场筛选、AI 研报、策略决断，以及筛选或研报完成后继续要求策略决断的 progressive 场景。
 
 #### 1. 意图匹配场景
 
@@ -14,6 +14,7 @@
 - **直接持仓诊断（Diagnose Portfolio）**：用户输入中包含 `"我持仓怎么样"`, `"持仓健康吗"`, `"帮我审一下持仓"` 等关键词。强制要求调用 `portfolio(mode="diagnose")`。
 - **上下文承接诊断（Contextual Follow-up） **：用户输入为简短词（如 `"体检"`, `"健康吗"`）或带有指代关系（如 `"分析这些"`, `"这几只"`），且在 ** 最近 4 条上下文消息** 中检测到了持仓标记（如 `"持仓"`, `"成本价"`, `"代码 | 名称 | 持股"` 类似字样）。强制要求调用 `portfolio(mode="diagnose")`。
 - **肯定答复承接诊断（Affirmative Response）**：用户输入为肯定词（如 `"要"`, `"好的"`, `"可以"`, `"行"`），且在最近 4 条上下文消息中包含体检/分析的暗示及持仓标记。强制要求调用 `portfolio(mode="diagnose")`。
+- **筛选 / 研报 / 策略任务**：相应关键词会要求 `screen_stocks`、`generate_ai_report` 或 `generate_strategy_decision`；当上一阶段结果已经出现且用户要求继续时，可逐步推进到策略决断。
 
 #### 2. 上下文判定范围与隔离性
 
@@ -28,6 +29,8 @@
 ### 6.2 拦截与纠偏机制
 
 如果模型漏调必需工具，runtime（运行时）会注入 retry user message（纠偏用户消息），最多重试 2 次；仍失败则把警告前置到最终回答里。
+
+启用边界需要区分：CLI direct 分派默认开启 Loop Guard；直接构造裸 `AgentRuntime` 时可通过参数关闭；动态 workflow 不依赖这套自然语言推断，而由每个 step 声明 required tools。
 
 ### 6.3 运行阈值与死循环检测
 

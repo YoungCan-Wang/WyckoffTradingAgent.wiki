@@ -100,6 +100,8 @@
 
 [wbt（weight backtest）](https://github.com/zengbin93/wbt) 是一个独立的 PyPI 包，专门跑基于权重的策略回测。默认累计收益走单利（cumsum）口径。
 
+在本项目里，`core/wbt_adapter.py` 只把 wbt 作为**可选的指标计算后端**；候选生成、成交/离场回放和交易语义仍由 WyckoffAgent 自己负责。没有安装 wbt 时，系统使用内置指标实现，不影响主回测执行。
+
 ```python
 import wbt
 

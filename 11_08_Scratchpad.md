@@ -1,6 +1,6 @@
 # (八) Scratchpad 运行追踪与可观测性
 
-`cli/scratchpad.py` 为每个 CLI（命令行）/ TUI（终端图形界面）turn（对话轮次）写一份 JSONL trace（逐行 JSON 运行轨迹）到 `~/.wyckoff/scratchpad/`。
+`cli/scratchpad.py` 为 direct `AgentRuntime` 的 CLI（命令行）/ TUI（终端图形界面）turn（对话轮次）写一份 JSONL trace（逐行 JSON 运行轨迹）到 `~/.wyckoff/scratchpad/`。
 
 记录内容：
 
@@ -13,9 +13,11 @@
 | `final` | 最终回复、token、耗时 |
 | `error` | 异常信息 |
 
-所有明显敏感字段会脱敏：`api_key`、`token`、`password`、`secret`、`authorization`、`cookie`。
+脱敏按字段名正则执行；`api_key`、`token`、`password`、`secret`、`authorization`、`cookie` 等敏感键对应的值会被替换。它不是对任意自由文本做秘密扫描。
 
 Scratchpad（运行追踪文件）独立于 SQLite chat log（本地聊天日志）：即使中途崩溃、工具超时或长任务异常，也能留下足够证据复盘“模型为什么这样回答”。
+
+动态 workflow 的边界不同：scratchpad 当前只记录 workflow 的 init/final，详细 phase、step 和 task 事件写入 `workflow_run` / `workflow_event` 存储。由后台任务完成通知触发的系统通知 turn 不创建 scratchpad。
 
 ---
 

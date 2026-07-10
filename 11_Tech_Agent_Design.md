@@ -5,10 +5,10 @@
 ### 系列章节目录
 
 1. **[[(一) 运行时 Loop 与 Provider 抽象 | 11_01_Agent_Runtime]]**
-   * CLI/TUI Agent 核心主循环与事件流。
+   * CLI/TUI 运行时分派、直接 Agent 主循环与动态 WorkflowExecutor。
    * Provider 适配层抽象、滑动提示词缓存生命周期与度量。
 2. **[[(二) 工具调度与高风险确认 | 11_02_Tool_Registry]]**
-   * 必需工具识别、高风险工具静默拦截与 `ask_user` 二次确认机制。
+   * 必需工具识别、高风险工具审批与 `ask_user_question` 二次确认机制。
 3. **[[(三) 上下文双向切分与可恢复压缩 | 11_03_Context_Compaction]]**
    * 动态安全垫计算、双向切分与尾部依赖保护。
    * 预裁剪、记忆刷写与原文归档流程。
@@ -20,11 +20,11 @@
 6. **[[(六) 后台长任务与通知唤醒 | 11_06_Background_Tasks]]**
    * 长任务注册、并发调度与 `[SYSTEM NOTIFICATION]` 唤醒机制。
 7. **[[(七) Sub-Agent 委派编排 | 11_07_Sub_Agent]]**
-   * Supervisor 委派模式、白名单治理、预算裁剪与 fallback 降级。
+   * Supervisor 委派、workflow task agent、同阶段并行与 fallback 降级。
 8. **[[(八) Scratchpad 运行追踪与可观测性 | 11_08_Scratchpad]]**
-   * 会话 turn 级别运行轨迹 JSONL 结构及可观测性。
+   * direct turn 的 JSONL 轨迹，以及动态 workflow 的持久化事件记录。
 9. **[[(九) 多端应用适配 (Web & MCP & Skills) | 11_09_Platform_Channels]]**
-   * Web Agent 面向 CF Pages 的轻量化实现。
+   * Web Agent 面向 Cloudflare Worker 的独立实现。
    * MCP Server Tier 1-3 权限设计与 FastMCP 封装。
    * Skills / Prompt 模板延迟加载与故障切换。
 
@@ -44,7 +44,7 @@
 | CLI | 命令行界面：通过终端命令使用系统 |
 | TUI | 终端图形界面：在终端里显示类似 GUI 的交互界面 |
 | Web | 网页端：浏览器里的在线读盘室 |
-| CF Pages | Cloudflare Pages 边缘页面：承载 Web 前端和边缘函数 |
+| Cloudflare Worker | Cloudflare 边缘运行时：承载 Web Agent API |
 | MCP | 模型上下文协议：给 Claude Code、Cursor 等外部 Agent 暴露工具的协议 |
 | Provider | 模型适配层：把不同模型供应商统一成同一套调用接口 |
 | Tool Schema | 工具定义：告诉模型工具名、用途和参数格式 |
@@ -74,18 +74,17 @@ WyckoffAgent 不是单一入口，而是三条通道共享同一套金融能力�
 
 | 通道 | 入口 | 运行时 | 对话/工具编排 | 适合场景 |
 |---|---|---|---|---|
-| React Web（网页端）/ CF Pages（Cloudflare Pages 边缘页面） | `web/apps/web/` | Vercel AI SDK（Vercel 的 AI 工具包）`streamText`（流式文本生成） | Web 端独立工具循环，`stopWhen(stepCountIs(10))`（达到 10 步就停止） | 在线读盘室、浏览器用户 |
-| CLI（命令行）/ TUI（终端图形界面） | `wyckoff` | `cli/runtime.py::AgentRuntime` | 完整 ReAct loop（推理-行动循环）、记忆、上下文压缩、后台任务、sub-agent（子智能体） | 本地深度投研和工具型 Agent |
+| React Web（网页端）/ Cloudflare Worker | `web/apps/web/` + `web/apps/api/` | Vercel AI SDK（Vercel 的 AI 工具包）`streamText`（流式文本生成） | Worker 内独立工具循环，`stopWhen(stepCountIs(10))`（达到 10 步就停止） | 在线读盘室、浏览器用户 |
+| CLI（命令行）/ TUI（终端图形界面） | `wyckoff` | `AgentRuntime` 或 `WorkflowExecutor` | 普通对话走 ReAct loop；多阶段任务生成 workflow，支持 task agent、同阶段并行、保存/修订/恢复 | 本地深度投研和工具型 Agent |
 | MCP Server（模型上下文协议服务） | `wyckoff-mcp` | FastMCP stdio（标准输入输出通信） | 无内置对话 loop（循环），只暴露工具 | Claude Code / Cursor 等外部 Agent 调用 |
 
-共享层是 `agents/chat_tools.py` 和核心分析引擎；不同入口只是在运行时、权限、展示和状态管理上分化。
+Python CLI / MCP 共享核心分析引擎和 `agents/*_tools.py`，Web 则使用 `web/packages/shared/src/chat-tools.ts` 的 TypeScript 实现。三端共享业务语义，但不是一份工具代码。
 
 关键边界：
 
-- **CLI/TUI 是最完整的 Agent Runtime（智能体运行时）**：负责 provider（模型适配层）调用、工具执行、并发分批、上下文压缩、Loop Guard（循环守卫）、doom-loop（死循环）检测、scratchpad（运行追踪文件）、后台任务和 sub-agent（子智能体）。
-- **Web 不复用** `AgentRuntime`：它使用 `web/apps/web/src/lib/chat-agent.ts` 中的 Vercel AI SDK（Vercel 的 AI 工具包）工具循环，保留流式输出、工具调用、上下文本地摘要和 reasoning（推理内容）透传，但不接入 CLI 的 SQLite（本地轻量数据库）记忆、scratchpad（运行追踪文件）和 sub-agent（子智能体）。
+- **CLI/TUI 是最完整的 Agent 系统**：`cli/workflows/dispatch.py` 先判断普通对话还是多阶段任务，再选择 `AgentRuntime` 或 `WorkflowExecutor`。后者可把模型生成的 phases/tasks 保存、修订、恢复，并让同一 phase 内无依赖 task 最多 16 路并行。
+- **Web 不复用** Python `AgentRuntime`：Agent loop 位于 `web/apps/api/src/routes/chat.ts`，保留流式输出和工具调用，但当前上下文策略只是 60,000 字符门禁加最近 40 条消息，不接入 CLI 的 SQLite（本地轻量数据库）记忆、LLM compaction、scratchpad（运行追踪文件）和 sub-agent（子智能体）。
 - **MCP 不具备会话智能**：`mcp_server.py` 只是把 Wyckoff 能力注册成 MCP tools（模型上下文协议工具），推理和多轮编排由外部客户端负责。
 
 ---
-
 

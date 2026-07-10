@@ -1,19 +1,16 @@
 # (九) 多端应用适配 (Web & MCP & Skills)
 
-Web（网页端）核心文件：`web/apps/web/src/lib/chat-agent.ts`。
+Web（网页端）Agent API 位于 `web/apps/api/src/routes/chat.ts`，运行在 Cloudflare Worker；React 前端通过 `web/apps/web/src/features/reading-room/chat-state.ts` 调用 `/api/chat`。它不是 CLI Runtime（命令行智能体运行时）的移植：
 
-它不是 CLI Runtime（命令行智能体运行时）的移植，而是面向 CF Pages（Cloudflare Pages 边缘页面）的独立实现：
-
-- 使用 `streamText()`（流式文本生成）做多步工具调用。
+- 使用 Vercel AI SDK 的 `streamText()`（流式文本生成）做多步工具调用。
 - `stopWhen(stepCountIs(10))`（达到 10 步就停止）限制最大工具轮数。
-- 自己维护 `StepInfo`（步骤信息），向前端回调 `onStep`、`onTextDelta`、`onFinish`、`onError`。
-- 使用 `prepareChatMessagesForModel()` 做本地摘要式上下文压缩。
-- 通过 `/api/llm-proxy` 代理模型请求，统一 base_url（模型服务地址）、安全校验和错误处理。
-- 用 `buildProxiedFetch()` / `wrapReasoningStream()` 解析 SSE（服务端事件流）中的 `reasoning_content`（推理内容），并在下一轮补回 assistant message（助手消息），兼容 DeepSeek 等模型的 thinking mode（思考模式）。
+- 请求上下文超过 60,000 字符时返回 413；未超限时只转换最近 40 条 UI messages，不生成 LLM 摘要。
+- 工具在 Worker 路由注册，执行函数来自 `web/packages/shared/src/chat-tools.ts`。
+- Provider 适配和 SSE 处理也在 Web API 侧完成，不依赖旧的 `chat-agent.ts` 运行路径；仓库中没有 `wrapReasoningStream()`。
 
-Web（网页端）工具当前包括 13 个：
+Web（网页端）工具当前包括 14 个：
 
-`search_stock`、`view_portfolio`、`market_overview`、`market_history`、`query_recommendations`、`query_tail_buy`、`plan_portfolio_update`、`execute_portfolio_update`、`analyze_stock`、`screen_stocks`、`generate_ai_report`、`generate_strategy_decision`、`intraday_analysis`
+`search_stock`、`view_portfolio`、`market_overview`、`market_history`、`query_recommendations`、`query_tail_buy`、`query_attribution`、`plan_portfolio_update`、`execute_portfolio_update`、`analyze_stock`、`screen_stocks`、`generate_ai_report`、`generate_strategy_decision`、`intraday_analysis`
 
 与 CLI（命令行）的差异：
 
@@ -35,7 +32,7 @@ MCP Server（模型上下文协议服务）使用 `FastMCP("wyckoff")` 注册工
 
 | 权限层 | 工具 |
 |---|---|
-| Tier 1（第一权限层）：本地历史 | `query_history` |
+| Tier 1（第一权限层）：历史查询 | `query_history`（本地优先并按能力远端兜底；MCP 不支持 context archive 参数） |
 | Tier 2（第二权限层）：行情/引擎 | `search_stock_by_name`、`analyze_stock`、`get_market_overview`、`screen_stocks`、`run_backtest`、`market_regime`、`wyckoff_diagnose`、`intraday_analysis`、`intraday_rescue_check`、`run_funnel_simulation` |
 | Tier 3（第三权限层）：用户数据/LLM（大语言模型） | `portfolio`、`update_portfolio`、`generate_ai_report`、`generate_strategy_decision` |
 
@@ -45,7 +42,7 @@ MCP（模型上下文协议）会从环境变量或本地 CLI（命令行）登�
 - `SUPABASE_ACCESS_TOKEN`
 - `SUPABASE_REFRESH_TOKEN`
 
-与 CLI（命令行）/ Web（网页端）的关键区别是：MCP 自身不做 memory（记忆）、compaction（上下文压缩）、retry（纠偏重试）、sub-agent（子智能体）或后台面板。它只返回一次工具调用结果，复杂编排由 Claude Code、Cursor 等 MCP（模型上下文协议）客户端完成。
+与 CLI（命令行）/ Web（网页端）的关键区别是：MCP 自身不做 memory（记忆）、compaction（上下文压缩）、retry（纠偏重试）、sub-agent（子智能体）或后台面板。它只返回一次工具调用结果，复杂编排由 Claude Code、Cursor 等 MCP（模型上下文协议）客户端完成。特别是 MCP 的 `update_portfolio` 直接调用 Python 工具，不经过 CLI `ToolRegistry` 的审批弹窗，因此确认责任在 MCP 宿主客户端。
 
 ### 后续迭代计划：统一工具定义
 
@@ -65,6 +62,8 @@ MCP（模型上下文协议）会从环境变量或本地 CLI（命令行）登�
 ## 12. Skills（技能模板）与 Prompt（提示词）模板
 
 Skills（技能模板）在 `cli/skills.py`，本质是“预设 user message（用户消息）模板”，执行后仍走完整 CLI Agent Runtime（命令行智能体运行时）。
+
+显式输入 `/screen`、`/checkup` 等 slash command 时，TUI 会直接展开对应 prompt；自然语言命中 skill 时，模型通过 `execute_skill` 延迟加载完整指令。两条入口最后都回到 CLI Agent 执行链。
 
 ### 技能延迟加载 (Skills Lazy Loading)
 为了控制初始 System Prompt 的体积，避免模型因信息过载而分心，同时也为了最大化 Prompt Caching 的命中率，Wyckoff Agent 采用了 **技能延迟加载（Lazy Loading）** 的设计：
@@ -123,6 +122,8 @@ Prompt（提示词）模板在 `cli/prompt_templates.py`，用于更结构化的
 - 切换后会更新当前 active provider（活跃模型适配层），runtime（运行时）读取到的 `context_window` 也跟随当前活跃模型。
 
 这样的设计把“模型可用性恢复”收敛在 fallback（故障切换）里；不同任务使用哪个模型由用户在默认模型和备用模型配置中显式决定。
+
+Streamlit 已从 `main` 完全退役；历史 MVP 仅保留在 `release/streamlit` 分支，不属于当前平台通道。
 
 ---
 

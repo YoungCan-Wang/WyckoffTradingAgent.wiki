@@ -1,6 +1,6 @@
 # (一) 运行时 Loop 与 Provider 抽象
 
-核心实现：`cli/runtime.py::AgentRuntime`。
+运行时分派在 `cli/workflows/dispatch.py::build_turn_runtime()`：普通对话进入 `cli/runtime.py::AgentRuntime`，多阶段任务进入 `cli/workflows/executor.py::WorkflowExecutor`。本页先讲 direct Agent loop，再说明两者的边界。
 
 它把一次用户请求拆成一个 provider-agnostic（不绑定具体模型供应商）的事件循环。这里保留两张图：
 
@@ -11,8 +11,10 @@
 
 ```mermaid
 flowchart TD
-    U["用户消息"] --> M["记忆召回 / 系统提示"]
-    M --> C["上下文检查与压缩"]
+    U["用户消息"] --> W{"运行时分派"}
+    W -->|普通对话| M["TUI 召回记忆并临时注入"]
+    W -->|多阶段任务| WF["WorkflowExecutor<br/>phases / tasks"]
+    M --> C["AgentRuntime<br/>上下文检查与压缩"]
     C --> L["provider.chat_stream"]
     L --> K["消费 chunk 流式片段"]
     K -->|text_delta| T["流式渲染"]
@@ -34,16 +36,16 @@ flowchart TD
 
 详版图沿着三条线展开：
 
-1. **模型前处理**：识别必需工具、召回记忆、必要时压缩上下文。
+1. **调用前处理**：TUI 在进入 runtime 前召回并临时注入记忆；`AgentRuntime` 识别必需工具并在必要时压缩上下文。
 2. **工具执行治理**：最大轮数、并发/串行分批、高风险审批、后台任务、死循环检测。
 3. **模型后处理**：工具结果或错误回灌、大结果落盘、漏调必需工具时纠偏、最终保存日志。
 
 ```mermaid
 flowchart TD
-    U["用户消息"] --> X["resolve_turn_expectation<br/>识别本轮必需工具"]
-    X --> M["build_memory_context<br/>召回相关记忆"]
-    M --> I["prepend_memory_context<br/>临时注入 relevant-memories"]
-    I --> C{"估算 token（令牌）是否超过<br/>压缩阈值"}
+    U["用户消息"] --> M["TUI build_memory_context<br/>召回相关记忆"]
+    M --> I["TUI 瞬态注入<br/>relevant-memories"]
+    I --> X["AgentRuntime resolve_turn_expectation<br/>识别本轮必需工具"]
+    X --> C{"估算 token（令牌）是否超过<br/>压缩阈值"}
     C -->|是| C0["flush_memory_before_compaction<br/>压缩前提取持久偏好"]
     C0 --> C1["复制 head 并运行<br/>shrink_stale_tool_results"]
     C1 --> C2["compact_messages<br/>生成 500 字以内摘要"]
@@ -99,7 +101,7 @@ flowchart TD
 
 两张图共同强调两个设计重点：
 
-- **模型前后都由确定性代码兜底**：进入模型前先做记忆召回和必要的上下文压缩；模型返回后再做工具分批、审批、后台任务、大结果落盘和错误回灌。工具 observation（观察结果）写入后尽量保持稳定，避免破坏 prompt cache（提示词缓存）。
+- **模型前后都由确定性代码兜底**：TUI 先做记忆召回，runtime 再做必要的上下文压缩；模型返回后执行工具分批、审批、后台任务、大结果落盘和错误回灌。工具 observation（观察结果）写入后尽量保持稳定，避免破坏 prompt cache（提示词缓存）。
 - **结束条件不是“模型说完了”**：无工具调用时还要经过 Loop Guard（循环守卫）检查；漏调必需工具会注入 retry user message（纠偏用户消息），最多 2 次，仍失败才带警告结束。
 
 主要事件：
@@ -116,6 +118,18 @@ flowchart TD
 | `retry` | Loop Guard（循环守卫）触发 | 强制模型补调用必需工具 |
 | `usage` | Provider（模型适配层）token（模型令牌）统计 | 状态栏计费/用量 |
 | `done` | 最终回答 | 保存 chat log（聊天日志），结束本轮 |
+
+---
+
+## 1.5 动态 WorkflowExecutor
+
+`build_turn_runtime()` 判断任务需要多阶段执行时，不进入单一 direct loop，而是让 planner 生成 phases/tasks，再交给 `WorkflowExecutor`：
+
+- 总任务数最多 24；任务可声明 `depends_on`。
+- 同一 phase 内无依赖 task 使用内部 `WORKFLOW_TASK_AGENT` 并行执行，最多 16 路；有依赖的 task 按批次顺序执行。
+- adaptive workflow 可在阶段之间根据真实结果重写剩余计划，最多适配 4 次。
+- workflow run、step 和 event 会持久化，可保存、修订和恢复。
+- 直接 `delegate_to_research/analysis/trading` 仍是同步单委派；并行能力来自 `WorkflowExecutor`，不是这三个公开工具本身。
 
 ---
 
@@ -141,43 +155,14 @@ Provider（模型适配层）的职责是把不同模型 SDK（软件开发工�
 
 ### 滑动提示词缓存 (Sliding Prompt Caching)
 
-为了降低 API 的输入（Input）开销，缩短首字响应延迟（TTFT），Claude Provider (`cli/providers/claude.py`) 实现了高度精准的滑动 Prompt 缓存（Prompt Caching）机制。
+Claude Provider（`cli/providers/claude.py`）只在两个边界添加 ephemeral cache marker：
 
-#### 1. 缓存生命周期与工作机制
-* **静态基底缓存 (Static System Prompt Caching)**：系统提示词作为前置静态上下文，被包装为 Block 格式并标记 `"cache_control": {"type": "ephemeral"}`。由于系统提示词在整个会话中保持不变，它构成了缓存的稳定起点。
-* **滑动边界推进 (Sliding Boundary Promotion) **：在每次向 Claude 发起 API 请求时，系统自动识别当前消息序列的 ** 最后一条消息** ，并在其最后一个 Content Block 上附加 `"cache_control": {"type": "ephemeral"}`。
-  * 随着对话轮次的不断累加，这个缓存控制标记会随最后一轮消息 **向后滑动推进** 。
-  * 这种设计使 LLM 服务端能够缓存当前轮次之前 100% 的历史会话内容。后续对话发起时，只需计算并写入最新一轮增量消息的 Token，前序的几万 Token 均可通过缓存读取，最高可减免 **90% 的输入 Token 计费**并大幅降低时延。
+1. system prompt 的内容块。
+2. 当前请求**最后一条消息**的最后一个内容块；这条消息可以是 user、assistant 或 tool。
 
-#### 2. 统一消息协议的缓存适配
-在底层消息格式构建函数 `_build_messages()` 中，系统根据消息角色 (`role`) 分别实现了细粒度的缓存注入：
-* **用户消息 (User)**：将文本内容包装为 Block 列表，在 `text` 块上注入缓存控制标记：
-  ```python
-  {
-      "role": "user",
-      "content": [{"type": "text", "text": msg["content"], "cache_control": {"type": "ephemeral"}}]
-  }
-  ```
-* **助手消息 (Assistant)**：合并 `content` 中的文本块与 `tool_use` 块，在最后一个内容 Block 上追加缓存标记：
-  ```python
-  content[-1]["cache_control"] = {"type": "ephemeral"}
-  ```
-* **工具返回结果 (Tool)**：在转换后的 `tool_result` 内容 Block 上附加缓存标记：
-  ```python
-  content_block = {
-      "type": "tool_result",
-      "tool_use_id": msg.get("tool_call_id", ""),
-      "content": result,
-  }
-  content_block["cache_control"] = {"type": "ephemeral"}
-  ```
+它不会给历史中的每条用户、助手和工具消息都加 marker。边界随对话末尾向后推进，可提高稳定前缀的缓存命中并降低重复输入成本和 TTFT，但具体命中率、成本节省和时延收益由 Anthropic 服务端、模型与上下文变化决定，代码不承诺固定比例。
 
-#### 3. 缓存命中指标的度量收集
-在流式响应解析 `chat_stream()` 中，系统通过监听 Claude SDK 的 `message_start` 事件，从其 `usage` 元数据字段中精准提取缓存相关的计数指标：
-* **`cache_read_input_tokens` (缓存读取命中数)**：代表成功从服务端缓存中直接复用的 Token 数量（费率极低）。
-* **`cache_creation_input_tokens` (缓存创建写入数)**：代表本轮新增写入缓存的 Token 数量（费率等同于普通输入 Token）。
-
-这些指标被统一包装在返回的 `usage` 信息中并同步更新至 TUI 状态栏，为用户提供直观的成本控制和延迟优化统计反馈。
+流式响应会从 usage 中记录 `cache_read_input_tokens` 和 `cache_creation_input_tokens`，供 TUI 展示实际缓存读写量。
 
 当前 CLI（命令行）主要 provider（模型适配层）：
 
@@ -205,15 +190,4 @@ OpenAI-compatible provider（OpenAI 兼容模型适配层）有三类兼容处�
 ---
 
 
-### 1.4 滑动提示词缓存 (Sliding Prompt Caching) 计算策略
-
-- **缓存控制 Block 注入**:
-  在向 LLM 终点（如 Claude）发起请求前，系统会对会话历史进行扫描。缓存标记 `cache_control: {"type": "ephemeral"}` 不会加在所有消息上，而是根据 Anthropic 的收费与机制规则，仅附加在以下 3 个关键节点的**最后一个内容 Block**上：
-  1. 静态 System Prompt 底部。
-  2. 用户消息 (User Message) 的文本 Block。
-  3. 助手消息 (Assistant Message) 的最后一个 Block (如有 `tool_use`)，或工具执行结果 (Tool Message) 的 `tool_result` 块上。
-- **增量匹配与滑动效率**:
-  由于大语言模型服务端仅对前缀匹配成功的 Token 进行缓存复用，且最小写入增量通常是 2048/4096 Tokens。当会话消息以 `[User -> Assistant -> Tool -> Assistant -> Tool -> User]` 的顺序增加时，滑动标记使得最近一轮之前的 100% 历史都处于缓存激活状态。系统通过维持这一稳定前缀，为大容量会话减少了近 90% 的首字时延（TTFT）与 Token 成本。
-
----
 返回 [系列索引](11_Tech_Agent_Design)

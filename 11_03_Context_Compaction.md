@@ -1,6 +1,6 @@
 # (三) 上下文双向切分与可恢复压缩
 
-上下文压缩逻辑实现在 [compaction.py](file:///Users/youngcan/stock/Wyckoff-Analysis/cli/compaction.py)，由终端 TUI 和无界面运行时（Headless Runtime）共用。其主要任务是在对话不断延长、Token 即将溢出时，自动压缩历史对话，并在不破坏最新工具调用上下文的同时释放上下文空间。
+上下文压缩逻辑实现在 `cli/compaction.py`，由终端 TUI 和无界面运行时（Headless Runtime）共用。其主要任务是在对话不断延长、Token 即将溢出时，自动压缩历史对话，并在不破坏最新工具调用上下文的同时释放上下文空间。
 
 ### 4.1 触发判定与阈值计算 (Trigger & Threshold)
 为了防止多轮 ReAct 循环或大型工具数据爆发（Burst）时瞬间撑爆上下文，系统采用了保守的 **动态预留安全垫（Safety Reserve）** 策略：
@@ -41,7 +41,7 @@ $$\text{Reserve} = \min\left(\max(16384, \min(\text{ContextWindow} \times 0.25, 
    系统调用 `find_tail_start_by_token_budget` 从最近的一条消息倒序向前扫描，累加 Token 长度，直到其大小满足保留预算 `keep_recent_tokens`（默认保留最近的 20K，至少保留 `TAIL_KEEP = 4` 轮）。
 2. **工具返回消息修正**：
    如果切分出来的首条消息其 `role == "tool"`，系统会自动向前滑动移动指针，避免 tail 队列从中间截断工具结果。
-3. **前置工具调用追溯对齐 ([_expand_tail_for_tool_refs](file:///Users/youngcan/stock/Wyckoff-Analysis/cli/compaction.py#L290))**：
+3. **前置工具调用追溯对齐（`_expand_tail_for_tool_refs`）**：
    对于所有被划分在 `tail` 内部的 `tool` 返回消息，系统会检查其关联的 `tool_call_id`。如果发起该调用的 `assistant` 消息被分到了 `head`，系统会 **强行向左拓宽 `tail` 的边界** ，将该 `assistant` 消息拉入 `tail` 范围中。
 
 > [!IMPORTANT]
@@ -57,8 +57,8 @@ flowchart TD
     B --> C["3. 运行 _expand_tail_for_tool_refs 对齐工具链"]
     C --> D["4. 对 head 做动态重要性评分"]
     D --> E["5. 选出动态保留片段 anchors"]
-    E --> F["6. 复制 head 后执行 shrink_stale_tool_results"]
-    F --> G["7. flush_memory_before_compaction 提取长期偏好"]
+    E --> F["6. flush_memory_before_compaction 提取长期偏好"]
+    F --> G["7. 复制 head 后执行 shrink_stale_tool_results"]
     G --> H["8. LLM 生成 500 字摘要"]
     H --> I["9. create_context_archive 写入原文归档"]
     I --> J["10. 重组 messages：摘要 + anchors + archive 引用 + tail"]
@@ -76,19 +76,19 @@ flowchart TD
 
 这不是把所有旧消息继续塞回上下文，而是把最可能影响后续执行的几条原文短片段放进压缩摘要中的 `[动态保留片段]`。因此，后续简短追问仍能看到关键股票、关键文件和错误现场。
 
-#### 阶段一：陈旧工具结果预裁剪 (Compaction Input Pruning)
-工具 observation（观察结果）一旦写入 `messages`，常规 agent loop（智能体循环）不会回头改写它；这样可以保证历史消息前缀稳定，提升 prompt cache（提示词缓存）命中率，也避免模型前后看到的证据链不一致。
-
-只有在上下文确实超过阈值、即将执行整体 compaction（压缩）时，系统才会复制 `head`，并在这份压缩输入副本上针对长度超过 `SHRINK_THRESHOLD` (800字符) 的旧轮次工具结果运行 `shrink_stale_tool_results()`：
-* 对 `analyze_stock` 这种海量实时 JSON，调用 `_summarize_tool_result()` 提取核心字段（代码、简称、健康状态分类、最新的 5 根日线数据），过滤其他详细调试字段。
-* 将大型 JSON 在压缩输入副本中转化为 400-600 字符的简易摘要体，在送给 LLM 前先对 `head` 自身的 Token 长度进行清洗，大幅降低摘要 LLM 的调用开销。
-* 如果 compaction（压缩）失败，原始 `messages` 不会被这一步污染。
-
-#### 阶段二：压缩前记忆刷写 (Memory Flush)
+#### 阶段一：压缩前记忆刷写 (Memory Flush)
 为避免在 LLM 生成大段摘要的过程中遗失用户的强个性化特征，在 `head` 消息彻底被截断前，调用 `flush_memory_before_compaction()`：
 * 提取 `head` 中属于 `user` / `assistant` 角色的对话片段。
 * 调用 LLM 并使用专属的 `_FLUSH_PROMPT`，专门提取用户的 **稳定投资偏好、仓位/止损风险偏好、重点标的长期结论** 。
 * 提取出的记录被当场写入本地 SQLite 的 `agent_memory` 数据库（归类为 `preference`），使其转化为长期记忆，脱离会话上下文的生命周期。
+
+#### 阶段二：陈旧工具结果预裁剪 (Compaction Input Pruning)
+工具 observation（观察结果）一旦写入 `messages`，常规 agent loop（智能体循环）不会回头改写它；这样可以保证历史消息前缀稳定，提升 prompt cache（提示词缓存）命中率，也避免模型前后看到的证据链不一致。
+
+记忆刷写完成后，系统复制 `head`，并只在这份摘要输入副本上针对长度超过 `SHRINK_THRESHOLD`（800 字符）的旧工具结果运行 `shrink_stale_tool_results()`：
+* 对 `analyze_stock` 等大型 JSON，调用 `_summarize_tool_result()` 提取代码、简称、健康状态和最近行情等关键字段，过滤详细调试字段。
+* 这是为摘要模型准备的**有损结构化裁剪**，目标是显著减小输入，不承诺固定的 400-600 字符或无损恢复。
+* 如果 compaction（压缩）失败，原始 `messages` 不会被这一步污染。
 
 #### 阶段三：LLM 摘要生成与重组 (LLM Summarization & Assembly)
 * **序列化**：通过 `serialize_messages_for_compaction()` 将 `head` 转化为纯文本，并将工具交互转换为结构化标记（如 `[tool:analyze_stock] ...` ）。
@@ -135,7 +135,7 @@ messages = [
 | LLM 摘要失败或质量过低 | 摘要为空或过短时直接放弃压缩，继续使用原始 `messages` |
 | 事后需要复盘原始证据 | `context_archive` 保存被压缩原文，scratchpad 记录 `archive_ref` 和压缩事件 |
 
-所以压缩后的上下文由三部分共同保证连续性：
+所以压缩后的上下文由四部分共同保证连续性：
 
 1. **当前工作状态**：最近 tail 原文继续留在模型上下文里。
 2. **动态关键片段**：被压缩 head 中最重要的股票、文件、报错和用户约束以 anchors 形式保留。
@@ -174,10 +174,9 @@ sequenceDiagram
 
 ---
 
-### 4.6 前端/网页端轻量化摘要实现
-由于 Web 端（前端面板）没有常驻的 Python 运行时，它使用 TypeScript 实现了一套确定性的轻量化压缩方案：
-* 在 `prepareChatMessagesForModel()` 中，计算同样的安全预留缓冲并评估 Token。
-* 触发时，不再调用 LLM，而是直接由前端代码对历史消息中的股票代码、用户近期提问、Assistant 主要结论进行静态拼接，提取出一段确定性的 `[读盘室对话摘要]` 文本替换头部，同样实现了对 Token 窗口的保底控制。
+### 4.6 Web 端上下文边界
+
+Web 当前没有复用本页的 Python compaction，也没有调用 `prepareChatMessagesForModel()`。`web/apps/api/src/routes/chat.ts` 的实际策略是：请求体估算超过 60,000 字符时返回 413，否则只把最近 40 条 UI messages 转成模型消息。它是确定性截断，不会生成摘要或归档旧消息。
 
 ---
 
@@ -211,10 +210,10 @@ $$\text{Reserve} = \min\left(\max(16384, \min(\text{ContextWindow} \times 0.25, 
 
 #### 3. 陈旧工具结果预裁剪 (Input Pruning)
 
-为了避免 head 历史中含有上万行的原始股票行情行情（如 `analyze_stock` 返回的庞大日线序列），在送交压缩总结大模型前，系统会调用 `shrink_stale_tool_results()`：
+为了避免 head 历史中含有上万行的原始股票行情（如 `analyze_stock` 返回的庞大日线序列），在送交压缩总结大模型前，系统会调用 `shrink_stale_tool_results()`：
 - **阈值限制**：仅针对 content 长度超过 800 字符的工具结果。
 - **结构化提取**：只提取股票代码、股票简称、Wyckoff 诊断健康状态标签及最新的 5 根 K 线实体数据，过滤掉冗余的历史 Tick 级成交量和调试性日志。
-- **压缩率**：将原本高达几万 Token 的原始工具输出，无损压缩至 400 ~ 600 字符，大幅降低了总结模型的处理开销，避免了总结失败或超出 Token 预算。
+- **裁剪边界**：从大型结果中选取关键字段并截断冗余内容。这是有损摘要输入优化；原始消息仍由 context archive 保存，不能把裁剪副本当作无损压缩。
 
 ---
 返回 [系列索引](11_Tech_Agent_Design)
