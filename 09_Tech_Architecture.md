@@ -27,6 +27,8 @@ WyckoffAgent 有两种运行模式：**定时管线**（自动跑，无人值守
 
 ```
 Step2（全市场筛选）→ Step2.5（信号确认）→ Step3（AI 研报）→ Step4（持仓决断）
+
+独立执行链：日漏斗（盘后）→ 主线候选 → confirmed → 次日尾盘 BUY/WATCH/SKIP。
 ```
 
 ```mermaid
@@ -94,7 +96,8 @@ flowchart TD
 | 任务 | 功能 |
 |------|------|
 | 盘前风控 | A50 + VIX 监测，四档预警 |
-| 尾盘策略 | 规则打分 + LLM 复判，筛选尾盘买入 |
+| 尾盘策略 | 规则打分 + LLM 复判；confirmed 才 BUY；RISK_ON/弱市禁新开；持仓时间管理 |
+| 执行纪律 | `execution_playbook` 写入日漏斗/尾盘/OMS 报告顶部 |
 | 形态复盘重定价 | 同步收盘价，计算累计收益 |
 | 信号反馈闭环 | 盘后验收 L4 信号表现，更新动态策略状态 |
 | 回测网格 | 跨周期精简 matrix，包含固定持有和风控退出对照 |
@@ -110,7 +113,7 @@ flowchart TD
 
 - 入口：`cli/__main__.py`
 - UI：`cli/tui.py`（全屏终端界面）
-- Agent Loop：`cli/runtime.py`；`cli/agent.py` 保留为兼容旧调用点的薄封装
+- Agent Loop：`cli/runtime.py`；测试与生产统一使用 `AgentRuntime`
 - Provider（模型适配层）：`cli/providers/`（OpenAI-compatible，OpenAI 兼容接口；支持多模型切换和 fallback（故障切换））
 - 工具：`cli/tools.py` 暴露 22 个 Tool Schema（工具定义）；其中 21 个由 `_register_tools()` 绑定执行函数，`check_background_tasks` 由 `ToolRegistry.execute()` 特判返回后台任务状态
 - 特有能力：后台任务、分层 Agent 记忆（L1 原子 / L2 场景 / L3 画像）、上下文压缩、Skills 扩展
@@ -133,7 +136,7 @@ flowchart TD
 
 ### 业务工具能力
 
-CLI（命令行）/ MCP（模型上下文协议）的 Python 业务工具分布在 `agents/*_tools.py`，`agents/chat_tools.py` 是聚合导出层；CLI 的注册、审批、后台任务和 Tool Schema（工具定义）在 `cli/tools.py`。Web（网页端）在 `web/apps/api/src/routes/chat.ts` 注册工具，执行函数来自 `web/packages/shared/src/chat-tools.ts`，不与 Python 工具层共享实现。
+CLI（命令行）/ MCP（模型上下文协议）的 Python 业务工具分布在 `agents/*_tools.py`；CLI 的注册、审批、后台任务和 Tool Schema（工具定义）在 `cli/tools.py`。Web（网页端）在 `web/apps/api/src/routes/chat.ts` 注册工具，执行函数来自 `web/packages/shared/src/chat-tools.ts`，不与 Python 工具层共享实现。
 
 | 工具 | 能力 |
 |------|------|

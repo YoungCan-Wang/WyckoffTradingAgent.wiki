@@ -15,6 +15,8 @@
 | 安装、使用、配置 | [README.md](https://github.com/YoungCan-Wang/WyckoffTradingAgent/blob/main/README.md) |
 | 架构、定时任务、数据表 | [docs/ARCHITECTURE.md](https://github.com/YoungCan-Wang/WyckoffTradingAgent/blob/main/docs/ARCHITECTURE.md) |
 | 漏斗策略、AI 研报、回测 | [README_STRATEGY.md](https://github.com/YoungCan-Wang/WyckoffTradingAgent/blob/main/README_STRATEGY.md) |
+| **实盘怎么用（日漏斗×尾盘）** | [docs/OPERATOR_PLAYBOOK.md](https://github.com/YoungCan-Wang/WyckoffTradingAgent/blob/main/docs/OPERATOR_PLAYBOOK.md) |
+| A 股漏斗执行链路 | [docs/A_SHARE_FUNNEL_FLOW.md](https://github.com/YoungCan-Wang/WyckoffTradingAgent/blob/main/docs/A_SHARE_FUNNEL_FLOW.md) |
 | 术语速查 | [GLOSSARY.md](https://github.com/YoungCan-Wang/WyckoffTradingAgent/blob/main/GLOSSARY.md) |
 
 ---
@@ -29,9 +31,9 @@
 
 ### 准备实盘
 
-[风险管理：本金不能亏损](05_Finance_Risk_Management) → [板块轮动与大盘水温](04_Finance_Sector_Rotation_Regime) → [回测方法学](06_Backtest_Methodology)
+[主仓库操作手册 OPERATOR_PLAYBOOK](https://github.com/YoungCan-Wang/WyckoffTradingAgent/blob/main/docs/OPERATOR_PLAYBOOK.md) → [风险管理：本金不能亏损](05_Finance_Risk_Management) → [板块轮动与大盘水温](04_Finance_Sector_Rotation_Regime) → [回测方法学](06_Backtest_Methodology)
 
-实盘先看本金基准、安全垫和仓位门禁，再谈选股和收益。AI 可以给建议，但资金暴露必须由风控规则决定。
+实盘先看**日漏斗×尾盘串联纪律**、本金基准和安全垫，再谈选股。AI 可以给建议，但资金暴露必须由风控规则决定。
 
 ### 做策略研究
 

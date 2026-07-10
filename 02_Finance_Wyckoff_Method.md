@@ -55,5 +55,7 @@ WyckoffAgent 使用威科夫方法，不是为了让 AI 讲形态故事，而是
 - 趋势票和吸筹票不能用同一套持有预期。
 - 高位放量必须优先排除派发风险，不能机械识别成 EVR。
 - 主线票可以绕过传统 L2，但不能绕过买点确认和风控。
+- 主线买点优先认 **MA5 / MA10 / MA20 回踩** 与平台再突破，不只等年线附近的左侧吸筹。
+- 实盘主仓是「主线趋势书」；Spring/LPS 等结构票是轻仓「观察书」。
 
 完整术语解释、英文缩写和基础定义统一维护在 [GLOSSARY.md](https://github.com/YoungCan-Wang/WyckoffTradingAgent/blob/main/GLOSSARY.md)。

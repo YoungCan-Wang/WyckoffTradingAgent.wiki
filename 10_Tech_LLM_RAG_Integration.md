@@ -54,7 +54,7 @@ AI 不直接看原始数据，也不直接下单。它夹在"已经过滤好的�
 
 ### B. 单股深度分析（交互场景）
 
-- CLI（命令行）/ MCP（模型上下文协议）实现：`agents/chat_tools.py` 的 `analyze_stock`
+- CLI（命令行）/ MCP（模型上下文协议）实现：`agents/diagnosis_tools.py` 的 `analyze_stock`
 - Web（网页端）实现：`web/packages/shared/src/chat-tools.ts` 的 `execAnalyzeStock`
 - 核心诊断：`core/holding_diagnostic.py` + `core/wyckoff_engine.py`
 - Prompt（提示词）：`core/prompts.py`
@@ -64,7 +64,7 @@ AI 不直接看原始数据，也不直接下单。它夹在"已经过滤好的�
 
 - 用途：围绕持仓、行情、信号做多轮对话
 - Agent 自主决定调用哪些工具、调用多少次
-- Python 工具实现分布在 `agents/*_tools.py`，`agents/chat_tools.py` 负责聚合导出；Web 使用独立的 TypeScript 工具层
+- Python 工具实现分布在 `agents/*_tools.py`；Web 使用独立的 TypeScript 工具层
 
 ---
 
