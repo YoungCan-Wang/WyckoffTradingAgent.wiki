@@ -63,6 +63,8 @@ flowchart LR
 - 入口：`workflows/step3_batch_report.py`
 - 将候选股的结构化特征切片喂给大模型
 - 输出三阵营分类：逻辑破产 / 储备营地 / 起跳板
+- 输入并原样展示程序确定的 `candidate_theme / candidate_phase / candidate_role`；模型不能重判主线
+- `confirmed` 和起跳板仍不是 BUY，金额、仓位比例和股数由 OMS 决定
 - RAG（检索增强生成）防雷：命中负面新闻可一票否决
 
 ### Step4：持仓决断
@@ -166,6 +168,7 @@ CLI（命令行）栈还提供：`get_market_history`、`check_background_tasks`
 
 - 日线行情通过 `integrations/stock_hist_repository.py` 直接从数据源拉取，不再走 Supabase 行情缓存
 - Supabase 用于用户配置、持仓、形态复盘、市场信号、信号反馈、任务结果、主题雷达等业务数据
+- 主线语义从 `recommendation_tracking` 进入 `signal_pending`，尾盘 BUY 时连同三项评分固化到 `tail_buy_history`，用于后续收益归因
 - 本地 SQLite（本地轻量数据库）用于 CLI（命令行）离线状态、同步副本和记忆等本地能力
 - `data/market_universes/*.txt` 维护港股 / 美股 / ETF universe 代码清单
 

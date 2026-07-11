@@ -57,5 +57,7 @@ WyckoffAgent 使用威科夫方法，不是为了让 AI 讲形态故事，而是
 - 主线票可以绕过传统 L2，但不能绕过买点确认和风控。
 - 主线买点优先认 **MA5 / MA10 / MA20 回踩** 与平台再突破，不只等年线附近的左侧吸筹。
 - 实盘主仓是「主线趋势书」；Spring/LPS 等结构票是轻仓「观察书」。
+- `candidate_theme / candidate_phase / candidate_role` 由程序确定并贯穿推荐、信号和尾盘记录；模型只能解释，不能改写或编造。
+- `confirmed`、起跳板和主线核心都是研究状态，不自动等于 BUY；只有市场闸门允许且尾盘明确 BUY 才进入执行候选。
 
 完整术语解释、英文缩写和基础定义统一维护在 [GLOSSARY.md](https://github.com/YoungCan-Wang/WyckoffTradingAgent/blob/main/GLOSSARY.md)。
