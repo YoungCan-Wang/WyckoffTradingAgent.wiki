@@ -51,6 +51,7 @@ flowchart LR
 - 数据质量门禁：OHLCV/市值覆盖率至少 95%，请求财务指标时财务覆盖率至少 90%；不足则 `degraded + observe_only`
 - 诊断输出：报告展示 RPS universe、OHLCV 数据源分布，以及 L1-L4 各层输入、通过、淘汰数量和原因
 - 正式推荐还需 AI 复核、信号确认、尾盘二次确认和 OMS 风控
+- 损失护栏将单 EVR、单 LPS 和单 Trend Pullback 默认降为观察；仅状态已是可交易的主线候选可跳过该观察限制，仍需通过分数、市场环境、弱确认与过热检查；主线观察和过热不追不豁免
 - 结果推送飞书
 
 ### Step2.5：信号确认
@@ -72,6 +73,7 @@ flowchart LR
 - 入口：`workflows/step4_rebalancer.py`
 - 读取账户状态
 - 综合研报 + 持仓 + 风控，输出 EXIT/TRIM/HOLD/PROBE/ATTACK 指令
+- 默认只复核 Step3 起跳板；`STEP4_TOP_FUNNEL_CANDIDATES_COUNT=0` 保持该边界，显式设为大于 0 时才会额外纳入二次确认漏斗中优先分最高的前 N 名
 - 推送到 Telegram
 
 ### Signal Feedback：信号反馈闭环
