@@ -157,6 +157,10 @@ RAG Actions 当前只把 `RAG_SEMANTIC_PROVIDER` 和 `RAG_SEMANTIC_VETO_ENABLED`
 
 ## 4. 运维建议
 
+### 飞书报告呈现
+
+所有通用 Markdown 推送统一经过 `utils/feishu_report_card.py`，自动使用宽屏卡片、语义标题色、摘要面板、分区标题和风险备注。尾盘与回测保留专用富卡片；如果新版通用卡片被飞书拒绝，发送层会自动降级为原始 Markdown 卡片，不影响定时任务通知。
+
 - 改完策略参数后，先手动触发一次 workflow（GitHub 自动任务）做 dry run（试运行）
 - 关注 Actions 页面的 Artifacts（运行产物）输出，回测结果会存在那里
 - 关键版本变更后，固定 snapshot（快照）跑一轮回测确认效果
