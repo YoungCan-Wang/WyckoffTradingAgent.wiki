@@ -87,6 +87,7 @@ matrix 的唯一真源是 `.github/workflows/backtest_grid.yml`；修改参数�
 | NEUTRAL | 跟随漏斗候选 | 正常选股 |
 | RISK_ON | 跟随漏斗候选 | 保留 AI/shadow 研究对照，生产执行禁止新开仓 |
 | PANIC_REPAIR / BEAR_REBOUND | 跟随漏斗候选 | 允许少量复核，禁止自动开仓 |
+| PANIC_REPAIR_CONFIRMED | 跟随漏斗候选 | 最多一只小额 PROBE，禁止 ATTACK |
 | RISK_OFF / CRASH | 跟随漏斗候选 | 实盘执行闸门会限制新仓 |
 
 这样做的目的不是忽略大盘，而是避免“回测独有规则”污染实盘策略评估。

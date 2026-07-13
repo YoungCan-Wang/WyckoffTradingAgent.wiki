@@ -83,10 +83,13 @@ A 股最显著的特征之一：**板块一日游**。今天涨停的行业明�
 |------|------|---------|
 | NEUTRAL | 均线健康，正常市况 | `mainline_active`：主线/趋势优先，正式 Trend5 / Accum1 |
 | RISK_ON | 短线过热 | `overheat_shadow`：保留 Trend5 / Accum1 AI/shadow 研究，禁止正式推荐和新开仓 |
-| PANIC_REPAIR / BEAR_REBOUND | 暴跌后修复，方向不明 | `repair_review`：策略语义允许少量复核，但生产默认 Trend0 / Accum0；不写正式推荐，不新开仓 |
+| PANIC_REPAIR / BEAR_REBOUND | 暴跌后修复候选，方向未确认 | `repair_review`：允许少量复核，但不写正式推荐、不新开仓 |
+| PANIC_REPAIR_CONFIRMED | 修复候选次日通过指数价格与全市场广度确认 | `repair_probe`：最多一只、单票不超过总资产5%的 PROBE；禁止 ATTACK、追价和自动扩仓 |
 | CAUTION | 情绪扰动、需要确认 | `confirmation_only`：只允许二次确认候选，关闭形态旁路和战略主题送审 |
 | RISK_OFF | 均线空头排列，趋势向下 | 仅影子观察，不送 AI，不新开仓 |
 | CRASH / BLACK_SWAN | 广度断崖或盘前极端风险 | 禁止新开仓，只处理持仓风控 |
+
+恐慌修复采用三日状态机：恐慌日为 `CRASH`；次日指数达到反弹阈值、上涨家数占比不低于60%且涨跌幅中位数为正，才进入 `PANIC_REPAIR`；再下一交易日指数收益不低于0%、上涨家数占比不低于50%且中位数不为负，才进入 `PANIC_REPAIR_CONFIRMED`。普通 `RISK_OFF` 的单日普涨不会直接升级为修复成立。
 
 ### 实测验证（2025-10 至 2026-04）
 
