@@ -48,12 +48,12 @@ flowchart LR
 - 核心引擎：`core/wyckoff_engine.py`（纯计算，不做网络请求）
 - 主线引擎：`core/mainline_engine.py`（概念热度、主题雷达、财务质量、timing gate）
 - 多车道筛选：L1 基础过滤（生产默认 25 亿市值、4000 万日均成交额）→ L2 八通道强度 → Mainline / Candidate Lane → L3 行业/概念共振 → L4 威科夫触发 → L5 退出信号
-- 数据质量门禁：OHLCV/市值覆盖率至少 95%，请求财务指标时财务覆盖率至少 90%；不足则 `degraded + observe_only`
+- 数据质量门禁：生产任务要求至少95%的 OHLCV 和两个基准指数对齐目标交易日，否则硬失败；日期新鲜但市值/可选财务覆盖不足时才降级为 `degraded + observe_only`
 - 诊断输出：报告展示 RPS universe、OHLCV 数据源分布，以及 L1-L4 各层输入、通过、淘汰数量和原因
 - 结构对照：`core/wyckoff_structure.py` 在 L3 幸存者上生成 `structure_shadow`，用测试次数、ATR 归一化宽度和漂移评价区间，比较 Spring/LPS/SOS/EVR 的正式与动态区间命中；只写 metrics，不改变正式 `triggers`、候选、回测成交或 OMS
 - L4 细节：正式 Spring 用近期 swing low 中位数抗单点噪声，样本不足回退最低收盘价；SOS 同时要求均量倍数和历史量能分位
 - 市场截面工具：`get_market_overview(trade_date, include_breadth)` 可查最新或指定历史交易日；宽度模式同时返回上涨、下跌、平盘家数及涨跌幅分布，用同日数据区分“指数方向”与“个股宽度”
-- 水温分层：站上 MA20 的股票占比表示中期结构，当日上涨家数占比和涨跌幅中位数表示短期赚钱效应。`CRASH` 后先进入禁止新仓的 `PANIC_REPAIR` 候选，只有次日指数价格和广度再次确认才进入 `PANIC_REPAIR_CONFIRMED`，并仅开放5%小额 PROBE；中期强+当日普跌降为 `CAUTION`
+- 水温分层：站上 MA20 的股票占比表示中期结构，当日上涨家数占比和涨跌幅中位数表示短期赚钱效应。`CRASH` 全局禁止新仓，但前一日左侧观察候选若在尾盘完成下破支撑后收回，可进入候选级 `CRASH_LEFT_PROBE`，仅开放 Top1、2% PROBE；市场价格和广度继续确认后才进入 `PANIC_REPAIR_CONFIRMED`，并开放5%小额 PROBE；中期强+当日普跌降为 `CAUTION`
 - 正式推荐还需 AI 复核、信号确认、尾盘二次确认和 OMS 风控
 - 损失护栏将单 EVR、单 LPS 和单 Trend Pullback 默认降为观察；仅状态已是可交易的主线候选可跳过该观察限制，仍需通过分数、市场环境、弱确认与过热检查；主线观察和过热不追不豁免
 - 结果推送飞书
@@ -106,11 +106,12 @@ flowchart TD
 | 任务 | 功能 |
 |------|------|
 | 盘前风控 | A50 + VIX 监测，四档预警 |
-| 尾盘策略 | 规则打分 + LLM 复判；confirmed 才 BUY；RISK_ON/弱市禁新开；持仓时间管理 |
+| 尾盘策略 | 规则打分 + LLM 复判；通常 confirmed 才 BUY；RISK_ON/弱市默认禁新开；`CRASH_LEFT_PROBE` 仅允许 Top1、2% 左侧试探；持仓时间管理 |
 | 执行纪律 | `execution_playbook` 写入日漏斗/尾盘/OMS 报告顶部 |
 | 形态复盘重定价 | 同步收盘价，计算累计收益 |
 | 信号反馈闭环 | 盘后验收 L4 信号表现，更新动态策略状态 |
-| 回测网格 | 跨周期精简 matrix，包含固定持有和风控退出对照 |
+| 回测网格 | 跨周期精简 matrix，包含固定持有和风控退出对照，并输出参数稳定性与 walk-forward 样本外验证 |
+| 策略消融 | `strategy_compare` 复用回测快照，以固定退出参数并行运行 A/B/C/D/E，单独生成收益/回撤差异和规则组 walk-forward，不污染参数网格 |
 | 港股 / 美股漏斗 | 独立 universe + TickFlow 批量日线扫描 |
 
 ---

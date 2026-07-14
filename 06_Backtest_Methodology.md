@@ -72,6 +72,12 @@ matrix 的唯一真源是 `.github/workflows/backtest_grid.yml`；修改参数�
 | Phase 2：grid | 按周期和参数 matrix 并行回测 | 读 artifact 快照，不重复拉行情 |
 | Phase 3：notify | 汇总结果推送飞书 | — |
 
+Phase 3 同时产出 `parameter_stability.json` 与 `walk_forward_validation.json`。前者检查最优参数周围是否存在
+稳定邻域；后者按时间顺序在训练窗口选参、下一个窗口原样测试。当前 walk-forward 只覆盖持有期和退出参数，
+触发器规则另由 A/B/C/D/E 消融验证：A 基线，B=UTAD，C=水温阈值，D=Creek/LPS 与信号时序，E=组合。
+五组共用行情快照和固定执行参数，并输出逐周期相对基线结果及规则组 walk-forward；通过后仍需人工推广评审。
+触发器阈值需要先扩充回测矩阵，不能把该结果解释为 SOS/Spring/LPS 阈值已经完成样本外验证。
+
 ---
 
 ## 5. 大盘水温仓位控制口径
@@ -88,7 +94,7 @@ matrix 的唯一真源是 `.github/workflows/backtest_grid.yml`；修改参数�
 | RISK_ON | 跟随漏斗候选 | 保留 AI/shadow 研究对照，生产执行禁止新开仓 |
 | PANIC_REPAIR / BEAR_REBOUND | 跟随漏斗候选 | 允许少量复核，禁止自动开仓 |
 | PANIC_REPAIR_CONFIRMED | 跟随漏斗候选 | 最多一只小额 PROBE，禁止 ATTACK |
-| RISK_OFF / CRASH | 跟随漏斗候选 | 实盘执行闸门会限制新仓 |
+| RISK_OFF / CRASH | 跟随漏斗候选 | 实盘执行闸门默认禁止新仓；严格的 `CRASH_LEFT_PROBE` 候选级例外最多 Top1、2% PROBE |
 
 这样做的目的不是忽略大盘，而是避免“回测独有规则”污染实盘策略评估。
 

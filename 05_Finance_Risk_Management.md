@@ -111,7 +111,7 @@ safety_cushion_ratio = safety_cushion / principal_baseline
 | 本金基准 | 用户账户 / portfolio 设置 | 保存 `principal_baseline`、`baseline_date`、`safety_cushion_ratio` |
 | 初期半仓 | 仓位引擎 | `safety_cushion_ratio < 5%` 时，资金使用率上限不超过 50% |
 | 本金保护 | 开仓门禁 | 当前权益低于本金基准时，停止扩大新仓并降低风险暴露 |
-| 环境闸门 | `market_trade_mode` + Step4/尾盘 | RISK_ON/弱市禁止新开；NEUTRAL 才主攻 |
+| 环境闸门 | `market_trade_mode` + Step4/尾盘 | RISK_ON/弱市默认禁止新开；NEUTRAL 才主攻；`CRASH_LEFT_PROBE` 仅开放 Top1、2% 左侧试探 |
 | 时间管理 | `holding_time_policy` | 非主线约 5 日兑现；主线约 15 日 + 结构破位 |
 | 灾难地板 | Step4 / 尾盘 hard stop | 约 **-12%**，不是日常洗盘线 |
 | 低相关组合 | 策略分组与回测报告 | 主线书 + 结构书 + 多市场至少分散 |
