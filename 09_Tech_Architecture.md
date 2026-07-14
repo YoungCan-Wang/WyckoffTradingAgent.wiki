@@ -50,6 +50,8 @@ flowchart LR
 - 多车道筛选：L1 基础过滤（生产默认 25 亿市值、4000 万日均成交额）→ L2 八通道强度 → Mainline / Candidate Lane → L3 行业/概念共振 → L4 威科夫触发 → L5 退出信号
 - 数据质量门禁：OHLCV/市值覆盖率至少 95%，请求财务指标时财务覆盖率至少 90%；不足则 `degraded + observe_only`
 - 诊断输出：报告展示 RPS universe、OHLCV 数据源分布，以及 L1-L4 各层输入、通过、淘汰数量和原因
+- 结构对照：`core/wyckoff_structure.py` 在 L3 幸存者上生成 `structure_shadow`，用测试次数、ATR 归一化宽度和漂移评价区间，比较 Spring/LPS/SOS/EVR 的正式与动态区间命中；只写 metrics，不改变正式 `triggers`、候选、回测成交或 OMS
+- L4 细节：正式 Spring 用近期 swing low 中位数抗单点噪声，样本不足回退最低收盘价；SOS 同时要求均量倍数和历史量能分位
 - 市场截面工具：`get_market_overview(trade_date, include_breadth)` 可查最新或指定历史交易日；宽度模式同时返回上涨、下跌、平盘家数及涨跌幅分布，用同日数据区分“指数方向”与“个股宽度”
 - 水温分层：站上 MA20 的股票占比表示中期结构，当日上涨家数占比和涨跌幅中位数表示短期赚钱效应。`CRASH` 后先进入禁止新仓的 `PANIC_REPAIR` 候选，只有次日指数价格和广度再次确认才进入 `PANIC_REPAIR_CONFIRMED`，并仅开放5%小额 PROBE；中期强+当日普跌降为 `CAUTION`
 - 正式推荐还需 AI 复核、信号确认、尾盘二次确认和 OMS 风控
