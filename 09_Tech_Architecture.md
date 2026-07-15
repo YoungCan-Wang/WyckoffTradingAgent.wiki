@@ -53,8 +53,9 @@ flowchart LR
 - 结构对照：`core/wyckoff_structure.py` 在 L3 幸存者上生成 `structure_shadow`，用测试次数、ATR 归一化宽度和漂移评价区间，比较 Spring/LPS/SOS/EVR 的正式与动态区间命中；只写 metrics，不改变正式 `triggers`、候选、回测成交或 OMS
 - L4 细节：正式 Spring 用近期 swing low 中位数抗单点噪声，样本不足回退最低收盘价；SOS 同时要求均量倍数和历史量能分位
 - 市场截面工具：`get_market_overview(trade_date, include_breadth)` 可查最新或指定历史交易日；宽度模式同时返回上涨、下跌、平盘家数及涨跌幅分布，用同日数据区分“指数方向”与“个股宽度”
-- 水温分层：站上 MA20 的股票占比表示中期结构，当日上涨家数占比和涨跌幅中位数表示短期赚钱效应。`CRASH` 全局禁止新仓，但前一日左侧观察候选若在尾盘完成下破支撑后收回，可进入候选级 `CRASH_LEFT_PROBE`，仅开放 Top1、2% PROBE；市场价格和广度继续确认后才进入 `PANIC_REPAIR_CONFIRMED`，并开放5%小额 PROBE；中期强+当日普跌降为 `CAUTION`
+- 水温分层：站上 MA20 的股票占比表示中期结构，当日上涨家数占比和涨跌幅中位数表示短期赚钱效应。`CRASH` 全局禁止新仓，但此前左侧观察候选若在尾盘完成下破支撑后收回，可进入候选级 `CRASH_LEFT_PROBE`，仅开放 Top1、2% PROBE；市场价格和广度继续确认后才进入 `PANIC_REPAIR_CONFIRMED`，并开放5%小额 PROBE；中期强+当日普跌降为 `CAUTION`
 - 漏斗 `selected_for_ai` 与 Step3 实际输入保持一致，先完成三阵营 AI 复核；未确认候选即使被模型评为起跳板也只能观察，正式执行仍需信号确认、尾盘二次确认和 OMS 风控
+- 报告将 `起跳板结构 A/B/C` 与跨日信号状态拆开：A/B/C 是当日结构完整度，`pending/confirmed/expired` 才是后续 2～3 个交易日的确认结果；OMS 只做最终核准，不产生 `confirmed`
 - 损失护栏将单 EVR、单 LPS 和单 Trend Pullback 默认降为观察；仅状态已是可交易的主线候选可跳过该观察限制，仍需通过分数、市场环境、弱确认与过热检查；主线观察和过热不追不豁免
 - 结果推送飞书
 
@@ -70,6 +71,8 @@ flowchart LR
 - 输出三阵营分类：逻辑破产 / 储备营地 / 起跳板
 - 输入并原样展示程序确定的 `candidate_theme / candidate_phase / candidate_role`；模型不能重判主线
 - `confirmed` 和起跳板仍不是 BUY，金额、仓位比例和股数由 OMS 决定
+- 生产默认 `veto_only`：三阵营只对规则准入候选提供风险审计，“逻辑破产”可否决，但“起跳板”不能绕过确认链或升级风险权限；`shadow` 仅记录对照
+- `tradeable_l4` 先收集全部通过形态与损失护栏的质量候选，再把主线、主题和战略补位放入同一排序；最终最多送审 8 只、同一行业最多 2 只，不再用 Trend/Accum 固定配额误杀高质量形态
 - RAG（检索增强生成）防雷：命中负面新闻可一票否决
 
 ### Step4：持仓决断
@@ -77,7 +80,8 @@ flowchart LR
 - 入口：`workflows/step4_rebalancer.py`
 - 读取账户状态
 - 综合研报 + 持仓 + 风控，输出 EXIT/TRIM/HOLD/PROBE/ATTACK 指令
-- 默认只复核 Step3 起跳板；`STEP4_TOP_FUNNEL_CANDIDATES_COUNT=0` 保持该边界，显式设为大于 0 时才会额外纳入二次确认漏斗中优先分最高的前 N 名
+- 入口由程序的跨日确认、数据质量、市场闸门和候选护栏决定，不再把 Step3 起跳板作为硬入口；AI 对外部新仓最多给 PROBE，不能把规则观察结论升级为买入
+- 尾盘同样默认 `veto_only`：AI 只能降级或否决规则结论，不能把 `WATCH` 升级为 `BUY`；无 AI 结果时继续使用规则结论
 - 市场信号缺失、过期或当日只有盘前数据时统一标记为 `UNKNOWN`，OMS 按 fail-closed 禁止 PROBE/ATTACK，仍允许 HOLD/TRIM/EXIT；尾盘同时分别校验 benchmark 与 premarket，任一硬拦截即禁止新开仓，分层允许信号取交集，不得让另一侧的 `NORMAL` 稀释未知或防守状态
 - Agent 本地命令仅允许明确的只读集合，网页抓取逐跳防 SSRF，本地 Dashboard 使用随机令牌与 Host/Origin 校验；云用户凭据不得回退到运维者本机配置
 - 推送到 Telegram

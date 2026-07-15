@@ -138,7 +138,11 @@ RAG Actions 当前只把 `RAG_SEMANTIC_PROVIDER` 和 `RAG_SEMANTIC_VETO_ENABLED`
 
 ### Step4 被跳过
 
-**原因**：未配置 `SUPABASE_USER_ID` 或 Telegram 参数。Step4 按设计跳过——这不是故障。
+**原因**：未配置 `SUPABASE_USER_ID` 或 Telegram 参数，或者本次通过非空 `END_CALENDAR_DAY` 执行历史回放。历史回放会在读取实盘持仓、订单或 Step4 Supabase 状态前强制隔离；这些场景按设计跳过 Step4，不是故障。
+
+回测快照中的行业、市值、概念、热度和财务映射都是当前截面数据。正式回测默认在读取这些文件前关闭它们；只有显式启用 `--use-current-meta` 才会加载，并在报告中按实际来源标记前视偏差。
+
+A 股正式回测固定每日 Top1，与实盘每日最多一个新开仓候选一致。关闭当前截面元数据时没有 point-in-time 行业映射，因此回测不能验证实盘的单行业上限；启用当前行业映射的探索结果必须同时标记前视偏差。
 
 ### Signal Feedback 没有更新动态策略
 

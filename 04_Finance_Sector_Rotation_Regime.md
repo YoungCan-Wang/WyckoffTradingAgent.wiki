@@ -75,14 +75,14 @@ A 股最显著的特征之一：**板块一日游**。今天涨停的行业明�
 
 先用指数相对 MA50/MA200 和 MA50 斜率输出 BULL / TRANSITION / BEAR 结构周期，再叠加市场广度判定短期水温。结构 BEAR 即使近 3 日反弹也保持 RISK_OFF；只有全市场广度真正转强才降为 BEAR_REBOUND 观察。当前系统不再用一个回测专用 `--regime-filter` 直接裁剪开仓数量，而是让水温进入三处实盘链路：
 
-- 漏斗 AI 配额：不同水温下 Trend / Accum 配额不同
+- 漏斗 AI 入口：生产按形态质量统一竞争，Trend / Accum 配额仅保留为动态策略 shadow 对照
 - loss guard：弱市、修复市、过热市会拦截低质量追涨
 - 执行闸门：尾盘和 OMS 决定是否允许真正开仓
 
 | 水温 | 含义 | 系统动作 |
 |------|------|---------|
-| NEUTRAL | 均线健康，正常市况 | `mainline_active`：主线/趋势优先，正式 Trend5 / Accum1 |
-| RISK_ON | 短线过热 | `overheat_shadow`：保留 Trend5 / Accum1 AI/shadow 研究，禁止正式推荐和新开仓 |
+| NEUTRAL | 均线健康，正常市况 | `mainline_active`：质量达标候选统一排序，最多 8 只、单行业最多 2 只 |
+| RISK_ON | 短线过热 | `overheat_shadow`：保留 AI/shadow 研究，禁止正式推荐和新开仓 |
 | PANIC_REPAIR / BEAR_REBOUND | 暴跌后修复候选，方向未确认 | `repair_review`：允许少量复核，但不写正式推荐、不新开仓 |
 | PANIC_REPAIR_CONFIRMED | 修复候选次日通过指数价格与全市场广度确认 | `repair_probe`：最多一只、单票不超过总资产5%的 PROBE；禁止 ATTACK、追价和自动扩仓 |
 | CAUTION | 情绪扰动、需要确认 | `confirmation_only`：只允许二次确认候选，关闭形态旁路和战略主题送审 |
