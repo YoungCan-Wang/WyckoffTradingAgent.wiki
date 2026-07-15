@@ -9,8 +9,8 @@
 这套回测是**日线级别的方向验证工具**：
 - 不模拟盘口深度和撮合排队
 - 使用可配置买卖摩擦成本，但不模拟真实盘口深度和排队
-- 默认 T+1 开盘入场口径可跳过一字涨停，但仍不等价于真实撮合
-- 市值/行业映射使用当前截面（有偏差，见第 6 节）
+- Backtest Grid 默认用 T+1 收盘价近似实盘尾盘执行；`open` 只作开盘对照，`tail_1455` 可在分钟线可用时验证 14:55 成交
+- 正式回测默认关闭当前截面市值、行业、概念、热度和财务映射；显式启用 `--use-current-meta` 的探索运行才会加载这些前视元数据
 
 ---
 
@@ -23,6 +23,7 @@
 | `--top-n` | 每日候选上限；0 = 不截断 |
 | `--sample-size` | 股票池采样数量（0 = 全量） |
 | `--snapshot-dir` | 使用哪个快照目录的数据 |
+| `--entry-price-mode` | `open`=T+1 开盘、`close`=T+1 收盘、`tail_1455`=T+1 14:55 分钟价；正式 Grid 默认 `close` |
 | `--exit-mode` | 离场方式：`close_only`、`sltp` 或 `atr` |
 | `--stop-loss` | 止损阈值（如 -7 表示 -7%） |
 | `--take-profit` | 止盈阈值（如 18 表示 +18%，0 = 不止盈） |
@@ -78,6 +79,8 @@ Phase 3 同时产出 `parameter_stability.json` 与 `walk_forward_validation.jso
 五组共用行情快照和固定执行参数，并输出逐周期相对基线结果、实际改变的 `(signal_date, code)` 交易数及规则组 walk-forward；零处理暴露不能判定规则有效，通过后仍需人工推广评审。
 触发器阈值需要先扩充回测矩阵，不能把该结果解释为 SOS/Spring/LPS 阈值已经完成样本外验证。
 
+正式 Grid 固定每日 Top1。`pending_mode=both` 时仍优先二次确认候选，但同日多个确认候选会先按其最佳确认分数降序、代码升序稳定排序，再截取 Top1；不得依赖待确认池或触发器字典的插入顺序。
+
 ---
 
 ## 5. 大盘水温仓位控制口径
@@ -104,7 +107,7 @@ Phase 3 同时产出 `parameter_stability.json` 与 `walk_forward_validation.jso
 
 ### 前视偏差
 
-市值和行业仍有当前截面依赖，历史回测可能高估策略表现。
+正式回测在读取快照元数据前关闭当前截面市值、行业、概念、热度和财务过滤。只有显式传入 `--use-current-meta` 的探索性运行会加载当前截面元数据，并必须在 summary 中披露；这类结果不得用于生产晋级。
 
 ### 幸存者偏差
 
@@ -120,6 +123,7 @@ Phase 3 同时产出 `parameter_stability.json` 与 `walk_forward_validation.jso
 
 - 同一份快照数据
 - 同一种 exit_mode
+- 同一种 entry_price_mode
 - 同一个 top_n 和 sample_size
 - 每次只改一个变量
 - 保留变更日期、数据源、代码版本和关键参数
