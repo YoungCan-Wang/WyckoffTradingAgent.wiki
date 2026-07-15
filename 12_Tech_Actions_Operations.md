@@ -25,15 +25,16 @@
 
 ## 1. 当前定时任务
 
-只有配置了 `schedule` 的 workflow 才会自动跑；只有 `workflow_dispatch` 的任务需要手动触发。
+只有配置了 `schedule` 的 workflow 才由 GitHub 自动跑。`Premarket Risk` 不再使用 GitHub `schedule`，
+改由 Codex Automation 在工作日 08:20 调用 `workflow_dispatch`；Actions 页面仍可手动补跑。
 
 | 任务 | 北京时间 | UTC cron（UTC 定时表达式） | 主脚本 |
 |------|---------|----------|--------|
-| Premarket Risk | 周一-周五 08:20 | `20 0 * * 1-5` | `scripts/premarket_risk_job.py` |
 | Wyckoff Funnel HK | 周一-周五 16:35 | `35 8 * * 1-5` | `scripts/market_funnel_job.py --market hk` |
 | Sector Continuity Report | 周一-周五 16:10 | `10 8 * * 1-5` | `scripts/sector_continuity_report.py` |
 | Wyckoff Funnel | 周日-周四 17:17 | `17 9 * * 0-4` | `scripts/daily_job.py` |
 | Review List Replay | 周一-周五 19:25 | `25 11 * * 1-5` | `scripts/review_list_replay.py` |
+| Tail Buy | 周一-周五 14:40 | `40 6 * * 1-5` | `scripts/tail_buy_intraday_job.py` |
 | Theme Radar Weekly | 周五 21:10 | `10 13 * * 5` | `scripts/theme_radar_job.py` |
 | Pattern Replay Reprice | 周一-周五 23:00 | `0 15 * * 1-5` | `scripts/recommendation_tracking_reprice_job.py` |
 | Signal Feedback | 周一-周五 23:30 | `30 15 * * 1-5` | `scripts/signal_feedback_job.py` |
@@ -46,10 +47,10 @@
 
 | 任务 | 触发方式 | 主脚本 |
 |------|----------|--------|
+| Premarket Risk | Codex Automation 工作日 08:20 调用 `workflow_dispatch`，也可手动补跑 | `scripts/premarket_risk_job.py` |
 | Backtest Grid CN | `workflow_dispatch` | `python -m scripts.backtest_runner` |
 | Backtest Grid HK | `workflow_dispatch` | `scripts/hk_backtest_strategy_replay.py` |
 | Backtest Grid US | `workflow_dispatch` | `scripts/us_backtest_strategy_replay.py` |
-| Tail Buy | `workflow_dispatch`，日常 14:40 可由外部自动化触发 | `scripts/tail_buy_intraday_job.py` |
 | Holding Diagnosis | `workflow_dispatch` | `scripts/holding_diagnosis_job.py` |
 | Recommendation Backfill | `workflow_dispatch` | `scripts/backfill_recommendation_tracking.py` |
 | Step4 From Supabase | `workflow_dispatch` | `scripts/step4_from_supabase.py` |
@@ -57,7 +58,7 @@
 | Wyckoff Input Preview | `workflow_dispatch` | `scripts/daily_job.py` preview mode |
 | Single Symbol Funnel Diagnosis | `workflow_dispatch` | `scripts/single_symbol_funnel_diagnosis.py` |
 
-上表只列“没有 schedule”的 workflow。12 个定时任务也全部支持 `workflow_dispatch`，可在 Actions 页面手动补跑；`CI` 由代码事件触发，单独计数。
+上表只列“没有 GitHub schedule”的 workflow。12 个 GitHub 定时任务也全部支持 `workflow_dispatch`，可在 Actions 页面手动补跑；`Premarket Risk` 由 Codex Automation 调度，`CI` 由代码事件触发，单独计数。
 
 ### Wyckoff Funnel 与 Signal Feedback 的关系
 

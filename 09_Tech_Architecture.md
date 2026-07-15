@@ -78,7 +78,7 @@ flowchart LR
 - 读取账户状态
 - 综合研报 + 持仓 + 风控，输出 EXIT/TRIM/HOLD/PROBE/ATTACK 指令
 - 默认只复核 Step3 起跳板；`STEP4_TOP_FUNNEL_CANDIDATES_COUNT=0` 保持该边界，显式设为大于 0 时才会额外纳入二次确认漏斗中优先分最高的前 N 名
-- 市场信号缺失、过期或当日只有盘前数据时统一标记为 `UNKNOWN`，OMS 按 fail-closed 禁止 PROBE/ATTACK，仍允许 HOLD/TRIM/EXIT；不得把缺失数据默认成 `NEUTRAL`
+- 市场信号缺失、过期或当日只有盘前数据时统一标记为 `UNKNOWN`，OMS 按 fail-closed 禁止 PROBE/ATTACK，仍允许 HOLD/TRIM/EXIT；尾盘同时分别校验 benchmark 与 premarket，任一硬拦截即禁止新开仓，分层允许信号取交集，不得让另一侧的 `NORMAL` 稀释未知或防守状态
 - Agent 本地命令仅允许明确的只读集合，网页抓取逐跳防 SSRF，本地 Dashboard 使用随机令牌与 Host/Origin 校验；云用户凭据不得回退到运维者本机配置
 - 推送到 Telegram
 
