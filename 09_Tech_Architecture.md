@@ -110,8 +110,8 @@ flowchart TD
 | 执行纪律 | `execution_playbook` 写入日漏斗/尾盘/OMS 报告顶部 |
 | 形态复盘重定价 | 同步收盘价，计算累计收益 |
 | 信号反馈闭环 | 盘后验收 L4 信号表现，更新动态策略状态 |
-| 回测网格 | 跨周期精简 matrix，包含固定持有和风控退出对照，并输出参数稳定性与 walk-forward 样本外验证 |
-| 策略消融 | `strategy_compare` 复用回测快照，以固定退出参数并行运行 A/B/C/D/E，单独生成收益/回撤差异和规则组 walk-forward，不污染参数网格 |
+| 回测网格 | 跨周期精简 matrix，包含固定持有和风控退出对照；参数稳定性必须完整覆盖近期、牛市、熊市，并输出 walk-forward 样本外验证 |
+| 策略消融 | `strategy_compare` 复用回测快照，以固定退出参数并行运行 A/B/C/D/E，单独生成收益/回撤、实际处理暴露和规则组 walk-forward，不污染参数网格 |
 | 港股 / 美股漏斗 | 独立 universe + TickFlow 批量日线扫描 |
 
 ---

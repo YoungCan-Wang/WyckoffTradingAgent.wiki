@@ -73,9 +73,9 @@ matrix 的唯一真源是 `.github/workflows/backtest_grid.yml`；修改参数�
 | Phase 3：notify | 汇总结果推送飞书 | — |
 
 Phase 3 同时产出 `parameter_stability.json` 与 `walk_forward_validation.json`。前者检查最优参数周围是否存在
-稳定邻域；后者按时间顺序在训练窗口选参、下一个窗口原样测试。当前 walk-forward 只覆盖持有期和退出参数，
+稳定邻域，锚点和稳定邻居必须完整覆盖 `recent_6m`、`bull_2020`、`bear_2022`；缺周期只能 `review`。后者按时间顺序在训练窗口选参、下一个窗口原样测试。当前 walk-forward 只覆盖持有期和退出参数，
 触发器规则另由 A/B/C/D/E 消融验证：A 基线，B=UTAD，C=水温阈值，D=Creek/LPS 与信号时序，E=组合。
-五组共用行情快照和固定执行参数，并输出逐周期相对基线结果及规则组 walk-forward；通过后仍需人工推广评审。
+五组共用行情快照和固定执行参数，并输出逐周期相对基线结果、实际改变的 `(signal_date, code)` 交易数及规则组 walk-forward；零处理暴露不能判定规则有效，通过后仍需人工推广评审。
 触发器阈值需要先扩充回测矩阵，不能把该结果解释为 SOS/Spring/LPS 阈值已经完成样本外验证。
 
 ---
