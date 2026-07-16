@@ -47,9 +47,11 @@ A 股最显著的特征之一：**板块一日游**。今天涨停的行业明�
 |------|------------|
 | `sector_rotation` | 今日市场状态和板块水温，用来调仓位和惩罚高潮/派发 |
 | `theme_radar` | 中长线主题雷达，用概念热度历史和候选强度识别持续主线 |
+| `rotation_watch` | 主题雷达中的短周期 Shadow：用 5/10/20 日相对动量、5 日上涨宽度和热度识别正在升温的主题，只做报告提示 |
 | `mainline_engine` | 把主题内核心票放入候选池，再用 timing gate 判断是否可买 |
 
 因此，主线票不是因为“概念热”就买，而是先进入视野，再等待回踩 MA20、平台再突破或缩量强承接。
+短周期轮动也不能替代中长线主题确认：它不会打开市场总闸，不会写入正式推荐，也不会改变 OMS。英文主题缩写只按独立词边界匹配，避免把 `MicroLED` 中的 `CRO` 误识别成创新药。
 
 ---
 
@@ -141,6 +143,6 @@ watch_score = 0.25×q20 + 0.20×q5 + 0.05×q3
 | `core/mainline_engine.py` | 主线候选评分、状态分类和 timing gate |
 | `core/market_trade_mode.py` | 水温到 AI / 推荐 / 执行权限的统一口径 |
 | `core/ai_candidate_allocation.py` | Trend / Accum 配额与 dynamic shadow |
-| `core/theme_radar.py` | 中长线主题雷达和主题候选池 |
+| `core/theme_radar.py` | 中长线主题雷达、短周期 `rotation_watch` Shadow 和主题候选池；只有中长线主题可供主线候选晋级 |
 | `workflows/sector_continuity_runtime.py` | 板块延续性报告和概念热度历史 |
 | `workflows/wyckoff_funnel.py` | 主漏斗编排与报告指标 |
