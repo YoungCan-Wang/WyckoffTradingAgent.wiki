@@ -1,173 +1,111 @@
 # GitHub Actions 运维
 
-本篇是定时任务排障指南——"任务为什么没跑"或"跑挂了怎么查"。
+本篇只负责“任务为什么没跑、失败后怎么查、能否安全补跑”。完整 workflow 清单、北京时间和入口脚本不在
+Wiki 复制维护：唯一真源是 `.github/workflows/`，可读总表见主仓库
+[ARCHITECTURE.md](https://github.com/YoungCan-Wang/WyckoffTradingAgent/blob/main/docs/ARCHITECTURE.md#github-actions-主要工作流)。
 
-当前 `main` 有 23 个 workflow：12 个定时任务、10 个仅手动任务和 1 个 CI。`.github/workflows/` 是完整清单的唯一真源；[docs/ARCHITECTURE.md](https://github.com/YoungCan-Wang/WyckoffTradingAgent/blob/main/docs/ARCHITECTURE.md) 只提供架构概览。
+## 1. 先确认真实运行状态
 
----
+```bash
+# 查看工作流和最近运行
+gh workflow list
+gh run list --limit 20
 
-## 术语速查
-
-| 英文术语 | 中文释义 |
-|---|---|
-| Workflow | GitHub 自动任务，一组按计划或手动触发的步骤 |
-| UTC cron | UTC 时区定时表达式，GitHub Actions 用它决定触发时间 |
-| Secret | 密钥变量，用来存 API Key、Webhook 等敏感配置 |
-| Variable | 普通配置变量，不适合放密钥 |
-| Dry run | 试运行，只验证流程和输入，不执行真实副作用 |
-| Artifact | 运行产物，Actions 结束后可下载的日志或报告 |
-| Step | 工作流里的单个执行步骤 |
-| Job | 工作流里的一组步骤，可独立运行 |
-
-所有 workflow 都显式声明最小 `GITHUB_TOKEN` 权限。手动输入必须先通过 step `env` 传入并校验，不能直接插值到 shell；A 股主漏斗与手动 Step4 共用 `step4-oms-a-share` 并发组，避免两个入口同时进行 OMS 检查和执行。
-
----
-
-## 1. 当前定时任务
-
-只有配置了 `schedule` 的 workflow 才由 GitHub 自动跑。`Premarket Risk` 不再使用 GitHub `schedule`，
-改由 Codex Automation 在工作日 08:20 调用 `workflow_dispatch`；Actions 页面仍可手动补跑。
-
-| 任务 | 北京时间 | UTC cron（UTC 定时表达式） | 主脚本 |
-|------|---------|----------|--------|
-| Wyckoff Funnel HK | 周一-周五 16:35 | `35 8 * * 1-5` | `scripts/market_funnel_job.py --market hk` |
-| Sector Continuity Report | 周一-周五 16:10 | `10 8 * * 1-5` | `scripts/sector_continuity_report.py` |
-| Wyckoff Funnel | 周日-周四 17:17 | `17 9 * * 0-4` | `scripts/daily_job.py` |
-| Review List Replay | 周一-周五 19:25 | `25 11 * * 1-5` | `scripts/review_list_replay.py` |
-| Tail Buy | 周一-周五 14:40 | `40 6 * * 1-5` | `scripts/tail_buy_intraday_job.py` |
-| Theme Radar Weekly | 周五 21:10 | `10 13 * * 5` | `scripts/theme_radar_job.py` |
-| Pattern Replay Reprice | 周一-周五 23:00 | `0 15 * * 1-5` | `scripts/recommendation_tracking_reprice_job.py` |
-| Signal Feedback | 周一-周五 23:30 | `30 15 * * 1-5` | `scripts/signal_feedback_job.py` |
-| Wyckoff Funnel US | 周二-周六 05:35 | `35 21 * * 1-5` | `scripts/market_funnel_job.py --market us` |
-| US Recommendation Performance | 周二-周六 06:15 | `15 22 * * 1-5` | `scripts/us_recommendation_performance_job.py` |
-| DB Maintenance | 周二-周六 06:20 | `20 22 * * 1-5` | `scripts/db_maintenance.py` |
-| Strategy Reflection | 周二-周六 00:10 | `10 16 * * 1-5` | `scripts/strategy_reflection_job.py` |
-
-### 手动触发任务
-
-| 任务 | 触发方式 | 主脚本 |
-|------|----------|--------|
-| Premarket Risk | Codex Automation 工作日 08:20 调用 `workflow_dispatch`，也可手动补跑 | `scripts/premarket_risk_job.py` |
-| Backtest Grid CN | `workflow_dispatch` | `python -m scripts.backtest_runner` |
-| Backtest Grid HK | `workflow_dispatch` | `scripts/hk_backtest_strategy_replay.py` |
-| Backtest Grid US | `workflow_dispatch` | `scripts/us_backtest_strategy_replay.py` |
-| Holding Diagnosis | `workflow_dispatch` | `scripts/holding_diagnosis_job.py` |
-| Recommendation Backfill | `workflow_dispatch` | `scripts/backfill_recommendation_tracking.py` |
-| Step4 From Supabase | `workflow_dispatch` | `scripts/step4_from_supabase.py` |
-| Web Quant Jobs | `workflow_dispatch` | `scripts/web_background_job.py` |
-| Wyckoff Input Preview | `workflow_dispatch` | `scripts/daily_job.py` preview mode |
-| Single Symbol Funnel Diagnosis | `workflow_dispatch` | `scripts/single_symbol_funnel_diagnosis.py` |
-
-上表只列“没有 GitHub schedule”的 workflow。12 个 GitHub 定时任务也全部支持 `workflow_dispatch`，可在 Actions 页面手动补跑；`Premarket Risk` 由 Codex Automation 调度，`CI` 由代码事件触发，单独计数。
-
-### Wyckoff Funnel 与 Signal Feedback 的关系
-
-```mermaid
-sequenceDiagram
-  participant Funnel as Wyckoff Funnel 17:17
-  participant DB as Supabase
-  participant Feedback as Signal Feedback 23:30
-  Funnel->>DB: 读取上一轮 health / registry
-  Funnel->>Funnel: 跑漏斗、AI 研报、OMS、尾盘 post_close_review
-  Funnel->>DB: 写 signal_observations
-  Feedback->>DB: 读 signal_observations
-  Feedback->>DB: 写 outcomes / health / registry，并生成策略归因报告
-  Note over DB,Funnel: 下一轮漏斗读取新的策略状态
+# 查看失败步骤；下载报告或日志 artifact
+gh run view <run-id> --log-failed
+gh run download <run-id> --dir /tmp/wyckoff-run
 ```
 
-这两个 workflow 是独立定时任务，不会自动互相等待。当前错峰设计是“漏斗先产样本，feedback 晚上验收，下一轮漏斗使用结果”。如果手动触发导致重叠，feedback 只处理当时已经落库的数据，漏掉的 observation 会在下一次 feedback 补上。
+排查时区分三种状态：
 
----
+- `queued / in_progress`：任务仍在运行，不能提前判失败。
+- `completed / success`：步骤和 artifact 生成完成，不代表策略证据通过。
+- `completed / failure`：先看失败 job，再判断是配置、数据源、代码还是 artifact 契约问题。
 
-## 2. Secrets（密钥变量）配置
+盘前风险由 Codex Automation 调用 `workflow_dispatch`，不是 GitHub cron；没有 schedule 记录不等于未配置。
+所有定时 workflow 也可手动补跑，但补跑前要确认交易日、目标日期和并发组。
 
-不同 workflow 的必需配置不同，不能把某一组 Secret 说成全局必需：
+## 2. 任务之间的运维关系
 
-| 能力 | 配置要求 |
+| 关系 | 运维含义 |
 |------|----------|
-| AI 研报 / Step4 / 尾盘复判 | 实际选择的 `STEP3_LLM_PROVIDER`、`STEP4_LLM_PROVIDER`、`TAIL_BUY_LLM_PROVIDER` 及 fallback 必须能解析出可用 API key 和 model；部分 provider 有内置默认 model / endpoint，只有无内置 endpoint 的兼容 provider 才需显式 base URL |
-| A 股行情 | TickFlow 优先，随后可降级到 Tushare、Akshare、Baostock、Efinance；`TUSHARE_TOKEN` 只是其中一个降级源 |
-| 港股 / 美股漏斗与尾盘盘中行情 | 依赖 `TICKFLOW_API_KEY`（以及需要时的 base URL） |
-| 云端持久化 / Step4 From Supabase | `SUPABASE_URL`、service role/key、`SUPABASE_USER_ID` 等对应 workflow 注入项 |
-| Telegram Step4 通知 | `TG_BOT_TOKEN`、`TG_CHAT_ID` |
-| 飞书通知 | `FEISHU_WEBHOOK_URL`；未配置时跳过通知，不应把整个计算任务判为不可运行 |
+| 盘前风险 → Step4 / 尾盘 | 状态缺失或过期按 fail-closed 禁新仓，不能用另一个 `NORMAL` 覆盖 |
+| 漏斗 → Signal Feedback | 漏斗先写 observation，feedback 晚些验收；两者不会互相等待 |
+| Fetch snapshot → Backtest Grid | grid 只读 artifact；快照缺失时不要让每个并行 job 重新拉数据 |
+| Backtest Grid → 策略治理 | 结构化确认、稳定性和 walk-forward 是晋级证据；Actions 绿色不是 `pass` |
+| Maintenance → 滑动窗口表 | 只清理到期数据，不负责补跑失败的上游任务 |
 
-RAG Actions 当前只把 `RAG_SEMANTIC_PROVIDER` 和 `RAG_SEMANTIC_VETO_ENABLED` 注入环境。所选 provider 必须能从普通 provider 配置解析出可用 API key / model，以及该 provider 所需的 endpoint；`RAG_SEMANTIC_API_KEY` / `MODEL` / `BASE_URL` 是代码支持的显式覆盖项，但 workflow 不会自动把同名 GitHub Secrets 映射进环境，除非先修改 workflow。
+手动触发漏斗和 feedback 重叠时，feedback 只处理当时已落库的数据；遗漏 observation 会在下一次运行补上。
+A 股阶段顺序见主仓库
+[A_SHARE_FUNNEL_FLOW.md](https://github.com/YoungCan-Wang/WyckoffTradingAgent/blob/main/docs/A_SHARE_FUNNEL_FLOW.md)。
 
-注意：Actions 通过 Secrets / Variables 注入环境变量，和本地 `.env` 文件无关。
+## 3. Secrets 与 Variables
 
-### Variables（普通配置变量）配置
+不要维护一份“所有任务都必需”的密钥清单。按失败 workflow 的 `env` 和所选 provider 检查：
 
-| Variable（普通配置变量） | 推荐值 | 用途 |
-|----------|--------|------|
-| `FUNNEL_DYNAMIC_POLICY` | `shadow` | 控制动态策略：`off` 静态、`shadow` 旁路观察、`on` 正式生效。 |
+| 能力 | 配置类别 |
+|------|----------|
+| AI 研报、Step4、尾盘复判 | 对应 provider 的 API key、model；无默认 endpoint 时再配 base URL |
+| A/H/US 行情 | 对应市场启用的数据源 key 与套餐权限 |
+| 云端写入 | Supabase URL、service role 和需要时的 user ID |
+| Telegram / 飞书 | 对应 bot、chat 或 webhook；仅通知缺失通常不应让计算失败 |
 
-`FUNNEL_DYNAMIC_POLICY` 不是密钥，优先放 GitHub Variables（GitHub 普通配置变量）；workflow（GitHub 自动任务）也兼容同名 Secret（密钥变量）。
+`FUNNEL_DYNAMIC_POLICY` 是普通 Variable，优先配置在 GitHub Variables；`off / shadow / on` 的业务语义见
+主仓库 [SIGNAL_FEEDBACK_LOOP.md](https://github.com/YoungCan-Wang/WyckoffTradingAgent/blob/main/docs/SIGNAL_FEEDBACK_LOOP.md)。
+Actions 使用 Secrets / Variables 注入环境，与开发者本地 `.env` 无关。
 
----
+## 4. 常见故障
 
-## 3. 常见故障和排查
+### 配置缺失、401 或模型不可用
 
-### Secret（密钥变量）缺失或过期
+确认失败步骤实际选择的 provider，再检查对应 key、model 和 endpoint。不要因为另一个 provider 的 key 存在
+就判断配置完整；fallback 也必须有可解析的凭据。
 
-**日志特征**：`配置缺失: ...` 或模型调用返回 401
+### 行情超时或限流
 
-**处理**：去 GitHub → Settings → Secrets 检查对应变量是否存在且有效。
-
-### 数据源超时
-
-**现象**：运行时间比平时长很多
-
-**处理**：A 股日线有自动降级机制（tickflow → tushare → akshare → baostock → efinance），通常自愈。港股 / 美股目前依赖 TickFlow，失败时优先检查 TickFlow key、套餐权限和请求频次。
-
-### tushare IP 超限
-
-**日志特征**：`您的IP数量超限，最大数量为2个！`
-
-**原因**：多个并行 job 同时访问 tushare。
-
-**处理**：确保回测用两阶段架构（Phase 1 单 job 拉数据 → Phase 2 并行格读快照）。不要让多个 job 直接调 tushare。
+- A 股先确认本轮实际命中了哪个数据源以及是否发生降级。
+- 港股、美股优先检查 TickFlow key、套餐权限、频率和 symbol 格式。
+- 出现 Tushare IP 超限时，确认回测仍采用单 fetch job + artifact + 并行 grid，不能让 matrix 各自拉数据。
 
 ### 回测快照缺失
 
-**日志特征**：`snapshot missing file: .../hist_full.csv.gz`（快照文件缺失）
-
-**原因**：Phase 1 的 `upload-artifact` 路径和 Phase 2 的 `download-artifact` 路径不一致。
-
-**处理**：检查 workflow yml 里 artifact 的 path 配置。
+日志通常包含 `snapshot missing file`。比较 fetch 的 `upload-artifact` 路径与 grid 的 `download-artifact`
+路径、artifact 名和周期 key；不要用临时网络重拉掩盖快照契约错误。
 
 ### Step4 被跳过
 
-**原因**：未配置 `SUPABASE_USER_ID` 或 Telegram 参数，或者本次通过非空 `END_CALENDAR_DAY` 执行历史回放。历史回放会在读取实盘持仓、订单或 Step4 Supabase 状态前强制隔离；这些场景按设计跳过 Step4，不是故障。
+依次检查：
 
-回测快照中的行业、市值、概念、热度和财务映射都是当前截面数据。正式回测默认在读取这些文件前关闭它们；只有显式启用 `--use-current-meta` 才会加载，并在报告中按实际来源标记前视偏差。
+1. 本次是否设置了历史 `END_CALENDAR_DAY`；历史回放按设计隔离持仓和订单。
+2. Supabase user ID、账户状态和通知配置是否满足该 workflow 入口。
+3. 市场信号是否缺失、过期或仍是盘前单边数据。
+4. 候选是否完成跨日确认、数据质量和市场闸门。
 
-A 股正式回测固定每日 Top1，与实盘每日最多一个新开仓候选一致。关闭当前截面元数据时没有 point-in-time 行业映射，因此回测不能验证实盘的单行业上限；启用当前行业映射的探索结果必须同时标记前视偏差。
+历史回放跳过 Step4 通常是安全边界，不是需要强行绕过的故障。
 
 ### Signal Feedback 没有更新动态策略
 
-**排查顺序**：
+按顺序检查：
 
-1. 检查 `signal_observations` 是否有最近样本。
-2. 检查 `signal_outcomes.status` 是否仍大量为 `pending`。
-3. 检查 `signal_health_daily.sample_count` 是否低于阈值。
-4. 检查 `signal_registry.status` 是否把信号置为 `EXPERIMENTAL` 或 `RETIRED`。
-5. 如果漏斗没有写 `signal_policy_shadow_runs`，确认 `FUNNEL_DYNAMIC_POLICY=shadow` 是否已配置到 GitHub Variables / Secrets。
+1. `signal_observations` 是否有新样本；
+2. `signal_outcomes.status` 是否仍为 `pending`；
+3. health 的成熟样本是否达到阈值；
+4. registry 是否处于 `EXPERIMENTAL / RETIRED`；
+5. Shadow 模式是否真的写出 `signal_policy_shadow_runs`；
+6. 归因报告是否过期，正式 gate 是否仍被回测或人工复核阻断。
 
-### 合规简报降级
+字段含义和展示优先级只在主仓库反馈文档维护，Wiki 不再复制。
 
-**现象**：收到的是模板格式的简报而非 AI 生成的
+### 报告降级或样式变化
 
-**原因**：合规简报模型未配置 / 模型调用失败 / 输出触发合规校验。降级为本地模板是正常保护行为，不影响主研报。
+通用 Markdown 推送经过 `utils/feishu_report_card.py`，卡片被拒绝时会回退原始 Markdown。先区分“计算失败”
+和“通知降级”；尾盘、回测等专用卡片不应因通用样式调整而改变策略结果。
 
----
+## 5. 安全补跑清单
 
-## 4. 运维建议
-
-### 飞书报告呈现
-
-所有通用 Markdown 推送统一经过 `utils/feishu_report_card.py`，自动使用宽屏卡片、语义标题色、摘要面板、分区标题和风险备注。尾盘与回测保留专用富卡片；如果新版通用卡片被飞书拒绝，发送层会自动降级为原始 Markdown 卡片，不影响定时任务通知。
-
-- 改完策略参数后，先手动触发一次 workflow（GitHub 自动任务）做 dry run（试运行）
-- 关注 Actions 页面的 Artifacts（运行产物）输出，回测结果会存在那里
-- 关键版本变更后，固定 snapshot（快照）跑一轮回测确认效果
+1. 确认目标日期、市场和交易日状态。
+2. 查看 workflow 的 concurrency group，避免与实盘 OMS 或同分支回测互相取消。
+3. 对写库、回刷和策略变更先使用 dry-run / Shadow。
+4. 下载并核对 artifact，而不是只看 Actions 绿色勾。
+5. 回测同时检查跨周期确认、参数稳定性和 walk-forward。
+6. 修复根因后再补跑；不要用手动结果覆盖原失败证据。

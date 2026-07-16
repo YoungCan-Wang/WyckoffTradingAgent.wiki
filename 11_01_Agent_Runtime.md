@@ -131,6 +131,14 @@ flowchart TD
 - workflow run、step 和 event 会持久化，可保存、修订和恢复。
 - 直接 `delegate_to_research/analysis/trading` 仍是同步单委派；并行能力来自 `WorkflowExecutor`，不是这三个公开工具本身。
 
+Planner 可为每个 task 提供 `rationale`、`success_criteria` 和 `risk_guard`；这些字段随 step 持久化、进入
+执行上下文，并在用户批准计划前显示目标、验收标准和边界。步骤完成后，executor 从工具状态提取压缩的
+`handoff_state`，保留筛选、推荐评估、研报和攻防决策的最新候选证据，而不是依赖 sub-agent 自然语言转述。
+
+最终 synthesis 会把去重后的 handoff 作为优先证据，并按股票代码合并质量分、行动状态、风险和下一步为
+`candidate_conclusion`。若最终模型空响应或异常，确定性 fallback 仍从同一份 handoff 恢复候选结论；
+`new_buy_allowed=false`、`research_only` 或候选护栏阻断时，汇总不得改写成直接买入建议。
+
 ---
 
 
