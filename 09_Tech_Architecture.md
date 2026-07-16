@@ -68,6 +68,10 @@ Agent Runtime、工具审批、上下文、记忆、后台任务和委派的机�
 | CLI 状态、同步副本、记忆 | 本地 SQLite | 支持离线与跨会话能力 |
 | 回测输入 | Snapshot artifacts | 固定数据口径，避免并行任务重复拉行情 |
 
+A 股漏斗中的 ETF 增强是独立旁路：ETF 只在 L3 共振时临时加入局部输入，不写回 A 股行情池或行业映射，
+因此不会进入 A 股市场广度、RPS、资金流和股票候选排序。`signal_pending` 则按
+`signal_date + code + signal_type` 幂等写入，同日任意状态的既有记录都会阻止重复 pending，跨日记录互不吞并。
+
 当前表名、同步方向、缓存位置和 Actions 清单见主仓库
 [ARCHITECTURE.md](https://github.com/YoungCan-Wang/WyckoffTradingAgent/blob/main/docs/ARCHITECTURE.md)。
 
