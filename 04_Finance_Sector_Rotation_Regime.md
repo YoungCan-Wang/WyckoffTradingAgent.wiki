@@ -79,7 +79,7 @@ A 股最显著的特征之一：**板块一日游**。今天涨停的行业明�
 
 - 漏斗 AI 入口：生产按形态质量统一竞争，Trend / Accum 配额仅保留为动态策略 shadow 对照
 - loss guard：弱市、修复市、过热市会拦截低质量追涨
-- 执行闸门：尾盘和 OMS 决定是否允许真正开仓
+- 执行闸门：跨日 confirmed 和 OMS 决定是否允许真正开仓
 
 | 水温 | 含义 | 系统动作 |
 |------|------|---------|
@@ -89,14 +89,14 @@ A 股最显著的特征之一：**板块一日游**。今天涨停的行业明�
 | PANIC_REPAIR_CONFIRMED | 修复候选次日通过指数价格与全市场广度确认 | `repair_probe`：最多一只、单票不超过总资产5%的 PROBE；禁止 ATTACK、追价和自动扩仓 |
 | CAUTION | 情绪扰动、需要确认 | `confirmation_only`：只允许二次确认后的 PROBE，最多一只小仓位，禁止 ATTACK |
 | RISK_OFF | 均线空头排列，趋势向下 | 仅影子观察，不送 AI，不新开仓 |
-| CRASH / BLACK_SWAN | 广度断崖或盘前极端风险 | 全局禁止新开仓；仅前一日已在左侧观察池、盘中下破支撑后收回并通过尾盘承接确认的 Top1，可转为 `CRASH_LEFT_PROBE`，单票不超过总资产2%的 PROBE |
+| CRASH / BLACK_SWAN | 广度断崖或盘前极端风险 | 全局禁止普通新仓；仅前一日已在左侧观察池、日线下破支撑后收回且收位达标的 Top1，可转为 `CRASH_LEFT_PROBE`，单票不超过总资产2%的 PROBE |
 | UNKNOWN | benchmark 或盘前关键数据缺失 | fail-closed：只管理旧仓，数据恢复前禁止新开仓 |
 
 恐慌修复采用三日状态机：恐慌日为 `CRASH`；次日指数达到反弹阈值、上涨家数占比不低于60%且涨跌幅中位数为正，才进入 `PANIC_REPAIR`；再下一交易日指数收益不低于0%、上涨家数占比不低于50%且中位数不为负，才进入 `PANIC_REPAIR_CONFIRMED`。普通 `RISK_OFF` 的单日普涨不会直接升级为修复成立。
 
 候选执行还限制未确认 Alpha `launchpad`：CAUTION 下只保留影子观察，其它可交易水温最多占一个候选席位，先为 Spring/LPS/SOS、主线和其它确认结构保留空间。
 
-`CRASH_LEFT_PROBE` 不是市场水温整体修复，而是候选级左侧例外：候选必须来自 Spring、LPS、Compression 等左侧观察信号，14:40 尾盘扫描确认当日曾下破支撑、随后收回，且收盘位置与 VWAP/承接质量达标。该状态最多放行一只2% PROBE，禁止 ATTACK；次日价格和广度继续确认后，才可按修复成立规则评估是否提高到5%。
+`CRASH_LEFT_PROBE` 不是市场水温整体修复，而是候选级左侧例外：候选必须来自 Spring、LPS、Compression 等左侧观察信号，日线确认当日曾下破支撑、随后收回且收盘位置达标。该状态最多放行一只2% PROBE，禁止 ATTACK；次日价格和广度继续确认后，才可按修复成立规则评估是否提高到5%。
 
 盘前动作和 OMS 共用 `EXIT / TRIM / HOLD / PROBE / ATTACK` 五种真实动作。报告不再展示无法进入决策解析器的 `LIGHT_ADD / FULL_ATTACK`；已有浮盈仓的加仓通过 `ATTACK + is_add_on` 执行，亏损补仓会降级为 HOLD。局部信号的历史胜率只进入 shadow 研究，不得绕过 RISK_ON、CRASH 等全局新仓闸门。
 

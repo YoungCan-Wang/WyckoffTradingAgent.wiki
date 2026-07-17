@@ -29,7 +29,7 @@ gh run download <run-id> --dir /tmp/wyckoff-run
 
 | 关系 | 运维含义 |
 |------|----------|
-| 盘前风险 → Step4 / 尾盘 | 状态缺失或过期按 fail-closed 禁新仓，不能用另一个 `NORMAL` 覆盖 |
+| 盘前风险 → Step4 / 次日执行 | 状态缺失或过期按 fail-closed 禁新仓，不能用另一个 `NORMAL` 覆盖 |
 | 盘前动作 → OMS | 只使用 `EXIT / TRIM / HOLD / PROBE / ATTACK`；`CAUTION` 仅开放 PROBE，硬拦截状态只管理旧仓 |
 | 漏斗 → Signal Feedback | 漏斗先写 observation，feedback 晚些验收；两者不会互相等待 |
 | Fetch snapshot → Backtest Grid | grid 只读 artifact；快照缺失时不要让每个并行 job 重新拉数据 |
@@ -46,7 +46,7 @@ A 股阶段顺序见主仓库
 
 | 能力 | 配置类别 |
 |------|----------|
-| AI 研报、Step4、尾盘复判 | 对应 provider 的 API key、model；无默认 endpoint 时再配 base URL |
+| AI 研报、Step4、持仓诊断 | 对应 provider 的 API key、model；无默认 endpoint 时再配 base URL |
 | A/H/US 行情 | 对应市场启用的数据源 key 与套餐权限 |
 | 云端写入 | Supabase URL、service role 和需要时的 user ID |
 | Telegram / 飞书 | 对应 bot、chat 或 webhook；仅通知缺失通常不应让计算失败 |
@@ -100,7 +100,7 @@ Actions 使用 Secrets / Variables 注入环境，与开发者本地 `.env` 无�
 ### 报告降级或样式变化
 
 通用 Markdown 推送经过 `utils/feishu_report_card.py`，卡片被拒绝时会回退原始 Markdown。先区分“计算失败”
-和“通知降级”；尾盘、回测等专用卡片不应因通用样式调整而改变策略结果。
+和“通知降级”；持仓诊断、回测等专用卡片不应因通用样式调整而改变策略结果。
 
 ## 5. 安全补跑清单
 

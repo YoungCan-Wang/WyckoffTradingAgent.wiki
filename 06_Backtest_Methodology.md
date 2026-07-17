@@ -9,7 +9,7 @@
 这套回测是**日线级别的方向验证工具**：
 - 不模拟盘口深度和撮合排队
 - 使用可配置买卖摩擦成本，但不模拟真实盘口深度和排队
-- Backtest Grid 默认用 T+1 收盘价近似实盘尾盘执行；`open` 只作开盘对照，`tail_1455` 可在分钟线可用时验证 14:55 成交
+- Backtest Grid 当前默认 `pending_mode=only + T+1 open`，与生产候选的跨日 confirmed 和次日开盘口径对齐；尚未在同一 confirmed-only 门槛下证明 `open` 最优，`close` 和 `tail_1455` 仍是研究对照
 - 正式回测默认关闭当前截面市值、行业、概念、热度和财务映射；显式启用 `--use-current-meta` 的探索运行才会加载这些前视元数据
 
 ---
@@ -23,7 +23,7 @@
 | `--top-n` | 每日候选上限；0 = 不截断 |
 | `--sample-size` | 股票池采样数量（0 = 全量） |
 | `--snapshot-dir` | 使用哪个快照目录的数据 |
-| `--entry-price-mode` | `open`=T+1 开盘、`close`=T+1 收盘、`tail_1455`=T+1 14:55 分钟价；正式 Grid 默认 `close` |
+| `--entry-price-mode` | `open`=T+1 开盘、`close`=T+1 收盘、`tail_1455`=T+1 14:55 分钟价；正式 Grid 当前默认 `open` |
 | `--exit-mode` | 离场方式：`close_only`、`sltp` 或 `atr` |
 | `--stop-loss` | 止损阈值（如 -7 表示 -7%） |
 | `--take-profit` | 止盈阈值（如 18 表示 +18%，0 = 不止盈） |
@@ -82,7 +82,7 @@ Phase 3 同时产出 `parameter_stability.json` 与 `walk_forward_validation.jso
 回放阶段会在每个历史区间开始时预计算各股票在全部交易日的历史终点位置，日循环按整数位置切片，并复用
 “日期已排序”标记，避免逐日逐股重复搜索和单调性扫描。它只优化行情访问路径，不改变信号、成交或退出口径。
 
-正式 Grid 固定每日 Top1。`pending_mode=both` 时仍优先二次确认候选，但同日多个确认候选会先按其最佳确认分数降序、代码升序稳定排序，再截取 Top1；不得依赖待确认池或触发器字典的插入顺序。
+正式 Grid 固定每日 Top1，确认口径默认 `pending_mode=only`。同日多个 confirmed 候选会先按其最佳确认分数降序、代码升序稳定排序，再截取 Top1；不得依赖待确认池或触发器字典的插入顺序。`both` 和 `off` 只用于研究确认门槛的影响。
 
 ---
 

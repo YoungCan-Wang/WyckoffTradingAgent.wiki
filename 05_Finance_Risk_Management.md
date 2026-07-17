@@ -111,9 +111,9 @@ safety_cushion_ratio = safety_cushion / principal_baseline
 | 本金基准 | 用户账户 / portfolio 设置 | 保存 `principal_baseline`、`baseline_date`、`safety_cushion_ratio` |
 | 初期半仓 | 仓位引擎 | `safety_cushion_ratio < 5%` 时，资金使用率上限不超过 50% |
 | 本金保护 | 开仓门禁 | 当前权益低于本金基准时，停止扩大新仓并降低风险暴露 |
-| 环境闸门 | `market_trade_mode` + Step4/尾盘 | RISK_ON/弱市默认禁止新开；NEUTRAL 才主攻；`CRASH_LEFT_PROBE` 仅开放 Top1、2% 左侧试探 |
+| 环境闸门 | `market_trade_mode` + Step4 OMS | RISK_ON/弱市默认禁止新开；NEUTRAL 才主攻；`CRASH_LEFT_PROBE` 仅开放 Top1、2% 左侧试探 |
 | 时间管理 | `holding_time_policy` | 非主线约 5 日兑现；主线约 15 日 + 结构破位 |
-| 灾难地板 | Step4 / 尾盘 hard stop | 约 **-12%**，不是日常洗盘线 |
+| 灾难地板 | Step4 / 持仓诊断 hard stop | 约 **-12%**，不是日常洗盘线 |
 | 低相关组合 | 策略分组与回测报告 | 主线书 + 结构书 + 多市场至少分散 |
 | 回测不等于实盘 | 回测报告 | 单独展示最大回撤、连续亏损、VaR、CVaR、滑点敏感性 |
 | 浮盈不等于本金 | 收益归因 | 区分已实现收益、浮动收益、本金基准和安全垫 |
@@ -151,7 +151,7 @@ safety_cushion_ratio = safety_cushion / principal_baseline
 - 单策略亏损是否可能伤害本金基准？
 - 当前组合是否有至少 5 个低相关收益来源？
 - 大盘水温是否允许继续增加风险暴露？（RISK_ON 是否已禁止新开？）
-- 这笔是否走完「主线 + confirmed + 尾盘 BUY」？
+- 这笔是否走完「主线 + confirmed + OMS + 次日开盘执行」？
 - 持仓是否触发 5 日时间止盈或主线破位减仓？
 - 回测是否明确展示最大回撤、连续亏损和极端亏损？
 - 这次加仓依据的是已实现安全垫，还是只是浮盈带来的错觉？

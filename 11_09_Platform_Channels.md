@@ -8,9 +8,9 @@ Web（网页端）Agent API 位于 `web/apps/api/src/routes/chat.ts`，运行在
 - 工具在 Worker 路由注册，执行函数来自 `web/packages/shared/src/chat-tools.ts`。
 - Provider 适配和 SSE 处理也在 Web API 侧完成，不依赖旧的 `chat-agent.ts` 运行路径；仓库中没有 `wrapReasoningStream()`。
 
-Web（网页端）工具当前包括 14 个：
+Web（网页端）工具当前包括 13 个：
 
-`search_stock`、`view_portfolio`、`market_overview`、`market_history`、`query_recommendations`、`query_tail_buy`、`query_attribution`、`plan_portfolio_update`、`execute_portfolio_update`、`analyze_stock`、`screen_stocks`、`generate_ai_report`、`generate_strategy_decision`、`intraday_analysis`
+`search_stock`、`view_portfolio`、`market_overview`、`market_history`、`query_recommendations`、`query_attribution`、`plan_portfolio_update`、`execute_portfolio_update`、`analyze_stock`、`screen_stocks`、`generate_ai_report`、`generate_strategy_decision`、`intraday_analysis`
 
 与 CLI（命令行）的差异：
 
