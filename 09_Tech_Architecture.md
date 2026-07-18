@@ -55,7 +55,7 @@ A 股完整阶段顺序和写表关系见主仓库
 | CLI / TUI | Python `AgentRuntime` / `WorkflowExecutor` | 本地深度研究、多阶段任务 | 高风险工具需要确认，复杂任务受循环和步骤上限保护 |
 | MCP | FastMCP stdio | Claude Code、Cursor 等外部 Agent | 只提供单次工具调用，不负责会话编排 |
 
-Web API 公共中间件依次处理请求 ID、安全响应头、CORS 和 256 KiB 请求体上限，聊天 POST 在 Supabase JWT 鉴权后执行用户限流。配置 `UPSTASH_REDIS_REST_URL` 与 `UPSTASH_REDIS_REST_TOKEN` 时，额度由 Upstash Redis REST 跨 Worker 实例共享；未配置或 Redis 故障时使用本地软限流，并通过 `X-RateLimit-Backend` 标出 `local` 或 `local-fallback`。Redis 只保存可过期的协调状态，持仓、订单、信号和审计数据仍以 Supabase 为准。
+生产 React 通过统一的 API URL 调用独立 `wyckoff-api` Worker；Pages Functions 仅保留为同源兼容入口。Web API 公共中间件依次处理请求 ID、安全响应头、CORS 和 256 KiB 请求体上限，聊天 POST 在 Supabase JWT 鉴权后执行用户限流。配置 `UPSTASH_REDIS_REST_URL` 与 `UPSTASH_REDIS_REST_TOKEN` 时，额度由 Upstash Redis REST 跨 Worker 实例共享；未配置或 Redis 故障时使用本地软限流，并通过 `X-RateLimit-Backend` 标出 `local` 或 `local-fallback`。Redis 只保存可过期的协调状态，持仓、订单、信号和审计数据仍以 Supabase 为准。
 
 Agent Runtime、工具审批、上下文、记忆、后台任务和委派的机制解释统一放在
 [Agent 工作机制](11_Tech_Agent_Design) 系列；本页不复制工具清单。
