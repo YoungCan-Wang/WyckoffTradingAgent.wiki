@@ -57,6 +57,8 @@ A 股完整阶段顺序和写表关系见主仓库
 
 生产 React 通过统一的 API URL 调用独立 `wyckoff-api` Worker；Pages Functions 仅保留为同源兼容入口。Web API 公共中间件依次处理请求 ID、安全响应头、CORS 和 256 KiB 请求体上限，聊天 POST 在 Supabase JWT 鉴权后执行用户限流。配置 `UPSTASH_REDIS_REST_URL` 与 `UPSTASH_REDIS_REST_TOKEN` 时，额度由 Upstash Redis REST 跨 Worker 实例共享；未配置或 Redis 故障时使用本地软限流，并通过 `X-RateLimit-Backend` 标出 `local` 或 `local-fallback`。Redis 只保存可过期的协调状态，持仓、订单、信号和审计数据仍以 Supabase 为准。
 
+Web 的白名单用户可在明确确认后运行一次有限的 Python 研究计算：Worker 用 HMAC 将任务交给 Vercel Node bridge，再进入无网络、自动删除的 Sandbox。任务仍是最长 120 秒的同步 MVP，并非可恢复队列；结果只按用户临时保存在 Redis。每次执行用 `requestId` 和 `runId` 串联 Worker 与 bridge 的结构化日志，日志只记录状态、耗时、退出码、脚本字节数与资源用量，不记录脚本、输出、密钥或原始用户 ID。线上排查入口和变量说明以主仓库的 [ARCHITECTURE.md](https://github.com/YoungCan-Wang/WyckoffTradingAgent/blob/main/docs/ARCHITECTURE.md) 为准。
+
 Agent Runtime、工具审批、上下文、记忆、后台任务和委派的机制解释统一放在
 [Agent 工作机制](11_Tech_Agent_Design) 系列；本页不复制工具清单。
 
