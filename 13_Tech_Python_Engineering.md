@@ -89,4 +89,4 @@ Python 快速门禁：
 .venv/bin/python scripts/quality_gate.py --check-functions
 ```
 
-当前 GitHub CI 还包括全量 pytest、`scripts/quality_gate.py --ci`、TypeScript strict mode、Web tests 和相关 dry-run；它当前不执行 `pnpm build`。按仓库开发规则，完整本地 / release gate 还应运行 Web production build。测试不得访问真实网络；函数长度硬限制按代码层级由 quality gate 执行。
+当前 GitHub CI 还包括全量 pytest、`scripts/quality_gate.py --ci`、TypeScript strict mode、Web tests 和相关 dry-run；它当前不执行 `pnpm build`。Python 套件只执行一次，由同一次 coverage-instrumented pytest 生成覆盖率 artifact，避免为了统计覆盖率重复运行。按仓库开发规则，完整本地 / release gate 还应运行 Web production build。测试不得读取本机 `.env` 凭证或访问真实网络；函数长度硬限制按代码层级由 quality gate 执行。
