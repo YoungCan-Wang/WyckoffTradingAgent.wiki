@@ -19,7 +19,7 @@ Vercel Sandbox 的 Node SDK 只存在于 bridge 一侧；Worker 和 Pages 兼容
 
 1. **注册**：`worker-chat.ts` 只在 `AGENT_SANDBOX_ENABLED=true` 且用户通过白名单校验时注入工具；非白名单用户在模型侧根本看不到这个能力，不会出现"审批完才发现没权限"。
 2. **审批**：工具声明 `needsApproval: true`，Vercel AI SDK 在协议层要求用户确认，system prompt 只是第二道约束。
-3. **入队**：确认后 execute 复检白名单，并在入队边界统一检查沙箱创建额度（每用户每日上限 + 最小提交间隔，REST 和聊天工具共用同一份配额）；通过后写入 Redis `queued` 记录并发消息到 Cloudflare Queue。脚本只在队列消息中传递，不落 Redis、不进日志。
+3. **入队**：确认后 execute 复检白名单，并在入队边界统一检查沙箱创建额度（每用户每日上限 + 最小提交间隔，REST 和聊天工具共用同一份配额）；已配置 Redis 但限额服务不可用时拒绝创建，不降级到本地计数。一个 Redis 原子占位还限制每个用户同时只有一个 `queued` 或 `running` 任务；通过后写入 Redis `queued` 记录并发消息到 Cloudflare Queue。脚本只在队列消息中传递，不落 Redis、不进日志。
 4. **消费**：单并发消费者用 Redis 租约领取任务，签名调用 bridge；bridge 创建 `python3.13`、`deny-all`、单 vCPU 的一次性沙箱，截断 stdout/stderr 后连同用量写回 Redis 终态，沙箱本体 stop + delete。
 5. **回填**：推送为主、轮询兜底。存在未终态任务时，前端向 `GET /api/agent-runs/ws` 建立 WebSocket 连接，消费者在任务进入 `running` 或终态时把记录 POST 给按用户命名的 `AgentRunNotifier` Durable Object，由它广播到该用户所有打开的标签页；推送在线时轮询放宽到 15 秒，断开则回落到 2 秒轮询 `GET /api/agent-runs/:id`。轮询覆盖浏览器里保存的所有对话；终态**先写入所属对话的 localStorage，再在该对话仍在前台时更新 live chat**。用户点"解读结果"才把终态输出喂回模型。
 
@@ -35,7 +35,7 @@ Vercel Sandbox 的 Node SDK 只存在于 bridge 一侧；Worker 和 Pages 兼容
 
 **推送尽力而为，正确性归轮询。** WebSocket 升级请求带不了 Authorization 头，登录令牌经 `Sec-WebSocket-Protocol` 子协议传递，Worker 验证令牌与白名单后才转交 Durable Object。DO 用 WebSocket Hibernation API，空闲连接不消耗免费套餐的 DO 时长；推送失败被静默吞掉、不影响任务状态，因为轮询兜底保证最终一致——把"及时"交给推送、把"正确"交给轮询，两条通道各自只需做好一件事。
 
-**成本护栏放在真正的成本边界上。** 沙箱创建配额不做成 HTTP 中间件，而是放在 `enqueuePythonResearch` 里——这是唯一会消耗 Vercel 创建额度的入口，REST 和聊天两条路径自然共享同一份预算。整条链路跑在免费额度内：Cloudflare Workers/Queues/Pages + Upstash 免费层做控制面，Vercel Hobby 的 Sandbox 额度做执行面，超限时创建被拒绝而不是产生账单。
+**成本护栏放在真正的成本边界上。** 沙箱创建配额不做成 HTTP 中间件，而是放在 `enqueuePythonResearch` 里——这是唯一会消耗 Vercel 创建额度的入口，REST 和聊天两条路径自然共享同一份预算。不同于聊天 API 的可用性降级，已配置的沙箱配额服务故障会失败关闭；按用户的活动占位也避免一个用户把全局单并发队列积压满。整条链路跑在免费额度内：Cloudflare Workers/Queues/Pages + Upstash 免费层做控制面，Vercel Hobby 的 Sandbox 额度做执行面，超限时创建被拒绝而不是产生账单。
 
 ## 与 CLI 工具体系的对照
 
