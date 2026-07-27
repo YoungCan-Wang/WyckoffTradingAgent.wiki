@@ -75,7 +75,7 @@ rps_df["ret_fast"].rank(pct=True)
 - CLI 本地登录态、聊天日志、记忆和离线状态使用 SQLite / 本地文件。
 - Web、GitHub Actions、共享信号、用户持仓与设置使用 Supabase；市场信号共享，portfolio/settings 按用户隔离。
 - GitHub Actions 负责定时批处理，但 CLI 动态多阶段任务另有 `WorkflowExecutor`，不能概括为“项目没有任务引擎”。
-- 项目保持单仓库、无自建微服务和消息队列；这不等于“只需 SQLite、无需远端数据库”。
+- 项目保持单仓库；Web 侧已有独立的 Cloudflare Worker API、Cloudflare Queue（`wyckoff-agent-runs` + 死信队列）和 Vercel sandbox-bridge，但都是托管原语而非自建微服务集群。这不等于“只需 SQLite、无需远端数据库”。
 
 ---
 

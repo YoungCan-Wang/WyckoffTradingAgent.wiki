@@ -7,11 +7,12 @@ CLI（命令行）工具系统在 `cli/tools.py`：
 - `ToolRegistry`：工具注册表，负责 provider（模型适配层）/ context（上下文）注入、确认回调、后台任务提交和实际执行。
 - `ToolContext`：工具上下文，跨工具共享 `state`、`provider`、`registry`、`on_progress`，也是 sub-agent（子智能体）委派的桥。
 
-CLI（命令行）当前注册 22 个工具：
+CLI（命令行）当前注册 26 个工具：
 
 | 类型 | 工具 |
 |---|---|
-| 金融分析 | `search_stock_by_name`、`analyze_stock`、`portfolio`、`get_market_overview`、`get_market_history`、`screen_stocks`、`generate_ai_report`、`generate_strategy_decision`、`query_history`、`evaluate_recommendation_events`、`run_backtest` |
+| 金融分析 | `search_stock_by_name`、`analyze_stock`、`portfolio`、`get_market_overview`、`get_market_history`、`screen_stocks`、`generate_ai_report`、`generate_strategy_decision`、`query_history`、`evaluate_recommendation_events`、`run_backtest`、`research_hypothesis`、`query_news_intelligence` |
+| 风控 / 诊断 | `reassess_profile`、`diagnose_backend` |
 | 数据修改 | `update_portfolio` |
 | 后台任务 | `check_background_tasks` |
 | 交互 / Skill（技能） | `ask_user_question`、`execute_skill` |
@@ -25,9 +26,9 @@ CLI（命令行）当前注册 22 个工具：
 - `requires_approval=True`（需要用户审批）的工具在 TUI 中弹确认框：允许一次、总是允许、修改后执行或拒绝。
 - `background=True`（后台执行）且 TUI 注入了 `BackgroundTaskManager`（后台任务管理器）时，工具立即返回 `task_id`（任务编号），实际任务在 daemon thread（守护线程）中运行。
 
-当前并发安全工具：
+当前并发安全工具（共 11 个）：
 
-`search_stock_by_name`、`analyze_stock`、`portfolio`、`get_market_overview`、`get_market_history`、`query_history`、`execute_skill`
+`search_stock_by_name`、`analyze_stock`、`portfolio`、`get_market_overview`、`get_market_history`、`query_history`、`research_hypothesis`、`reassess_profile`、`diagnose_backend`、`query_news_intelligence`、`execute_skill`
 
 当前高风险确认工具：
 

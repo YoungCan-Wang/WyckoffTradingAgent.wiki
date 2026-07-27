@@ -15,7 +15,7 @@
 * [[GitHub Actions 运维 | 12_Tech_Actions_Operations]]
 * [[Python 工程实践 | 13_Tech_Python_Engineering]]
 
-### Agent 工作机制（9 篇）
+### Agent 工作机制（10 篇）
 
 * [[(一) 运行时 Loop 与 Provider 抽象 | 11_01_Agent_Runtime]]
 * [[(二) 工具调度与高风险确认 | 11_02_Tool_Registry]]
@@ -26,3 +26,4 @@
 * [[(七) Sub-Agent 委派编排 | 11_07_Sub_Agent]]
 * [[(八) Scratchpad 运行追踪与可观测性 | 11_08_Scratchpad]]
 * [[(九) 多端应用适配（Web / MCP / Skills） | 11_09_Platform_Channels]]
+* [[(十) 云端沙箱代码执行 | 11_10_Sandbox_Code_Execution]]

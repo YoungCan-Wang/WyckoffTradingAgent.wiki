@@ -3,20 +3,22 @@
 Web（网页端）Agent API 位于 `web/apps/api/src/routes/chat.ts`，运行在 Cloudflare Worker；React 前端通过 `web/apps/web/src/features/reading-room/chat-state.ts` 调用 `/api/chat`。它不是 CLI Runtime（命令行智能体运行时）的移植：
 
 - 使用 Vercel AI SDK 的 `streamText()`（流式文本生成）做多步工具调用。
-- `stopWhen(stepCountIs(10))`（达到 10 步就停止）限制最大工具轮数。
+- 单段最多 `CHAT_MAX_STEPS=16` 步；一轮回答总步数上限 `CHAT_MAX_TOTAL_STEPS=32`，达到单段上限后最多自动续跑 2 次（`chat-agent-loop.ts`）。
 - 请求上下文超过 60,000 字符时返回 413；未超限时只转换最近 40 条 UI messages，不生成 LLM 摘要。
 - 工具在 Worker 路由注册，执行函数来自 `web/packages/shared/src/chat-tools.ts`。
 - Provider 适配和 SSE 处理也在 Web API 侧完成，不依赖旧的 `chat-agent.ts` 运行路径；仓库中没有 `wrapReasoningStream()`。
 
-Web（网页端）工具当前包括 13 个：
+Web（网页端）基础工具包括 13 个：
 
 `search_stock`、`view_portfolio`、`market_overview`、`market_history`、`query_recommendations`、`query_attribution`、`plan_portfolio_update`、`execute_portfolio_update`、`analyze_stock`、`screen_stocks`、`generate_ai_report`、`generate_strategy_decision`、`intraday_analysis`
 
+沙箱开启（`AGENT_SANDBOX_ENABLED=true`）且当前用户在白名单内时，`worker-chat.ts` 会额外注入第 14 个工具 `run_python_research`（`needsApproval`，用户确认后进入云端沙箱异步执行），详见 [(十) 云端沙箱代码执行](11_10_Sandbox_Code_Execution)。
+
 与 CLI（命令行）的差异：
 
-- Web（网页端）没有本地 shell/file/web_fetch（命令行、文件、网页抓取）工具。
+- Web（网页端）没有本地 shell/file/web_fetch（命令行、文件、网页抓取）工具；Python 计算通过隔离的云端沙箱异步执行。
 - Web（网页端）没有 CLI SQLite（命令行本地轻量数据库）记忆和 scratchpad（运行追踪文件）。
-- Web（网页端）调仓是 `plan_portfolio_update` + `execute_portfolio_update` 两步，靠 system prompt（系统提示词）和工具分离做确认边界。
+- Web（网页端）调仓是 `plan_portfolio_update` + `execute_portfolio_update` 两步；`execute_portfolio_update` 与 `run_python_research` 都声明了 AI SDK 的 `needsApproval: true`，确认边界在协议层，而不只是 system prompt（系统提示词）约定。
 - Web（网页端）的 `screen_stocks` 是读取最新漏斗结果，不是在用户请求时启动 CLI（命令行）后台漏斗。
 
 ---
@@ -32,9 +34,11 @@ MCP Server（模型上下文协议服务）使用 `FastMCP("wyckoff")` 注册工
 
 | 权限层 | 工具 |
 |---|---|
-| Tier 1（第一权限层）：历史查询 | `query_history`（本地优先并按能力远端兜底；MCP 不支持 context archive 参数） |
+| Tier 1（第一权限层）：历史查询 | `query_history`（本地优先并按能力远端兜底；MCP 不支持 context archive 参数）、`research_hypothesis` |
 | Tier 2（第二权限层）：行情/引擎 | `search_stock_by_name`、`analyze_stock`、`get_market_overview`、`screen_stocks`、`run_backtest`、`market_regime`、`wyckoff_diagnose`、`intraday_analysis`、`intraday_rescue_check`、`run_funnel_simulation` |
-| Tier 3（第三权限层）：用户数据/LLM（大语言模型） | `portfolio`、`update_portfolio`、`generate_ai_report`、`generate_strategy_decision` |
+| Tier 3（第三权限层）：用户数据/LLM（大语言模型） | `portfolio`、`update_portfolio`、`generate_ai_report`、`generate_strategy_decision`、`reassess_profile`、`diagnose_backend` |
+
+当前 MCP 共注册 18 个工具。
 
 MCP（模型上下文协议）会从环境变量或本地 CLI（命令行）登录态构造 `ToolContext`（工具上下文）：
 

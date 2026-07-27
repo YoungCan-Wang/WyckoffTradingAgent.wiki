@@ -1,6 +1,6 @@
 # Wyckoff Agent 工作机制
 
-本页只说明专题边界。九篇章节的完整导航由左侧 Sidebar 统一维护，避免首页、索引页和侧栏各复制一份目录。
+本页只说明专题边界。十篇章节的完整导航由左侧 Sidebar 统一维护，避免首页、索引页和侧栏各复制一份目录。
 术语定义统一查主仓库
 [GLOSSARY.md](https://github.com/YoungCan-Wang/WyckoffTradingAgent/blob/main/GLOSSARY.md)。
 
@@ -23,6 +23,7 @@
 - Loop Guard 页面解释重试纠偏与死循环拦截。
 - Background Tasks、Sub-Agent、Scratchpad 页面分别解释异步执行、委派和可观测性。
 - Platform Channels 页面比较 Web、MCP、Skills 的能力边界。
+- Sandbox Code Execution 页面解释读盘室云端沙箱工具的异步执行链路与隔离、成本取舍。
 
 主仓库 [docs/ARCHITECTURE.md](https://github.com/YoungCan-Wang/WyckoffTradingAgent/blob/main/docs/ARCHITECTURE.md)
 维护当前模块、入口与工具数量；各专题只解释机制和设计取舍，不重复维护易变化的清单。

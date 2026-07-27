@@ -25,6 +25,9 @@ gh run download <run-id> --dir /tmp/wyckoff-run
 盘前风险由 Codex Automation 调用 `workflow_dispatch`，不是 GitHub cron；没有 schedule 记录不等于未配置。
 所有定时 workflow 也可手动补跑，但补跑前要确认交易日、目标日期和并发组。
 
+排查 Web 部署问题时先看 `Web deployment health`：它在 `main` 的 CI 成功后自动从 GitHub runner 轮询
+Worker `/api/health` 和 Pages `/chat`，也可手动触发；它失败说明生产部署不可达，而不是策略任务出错。
+
 ## 2. 任务之间的运维关系
 
 | 关系 | 运维含义 |
