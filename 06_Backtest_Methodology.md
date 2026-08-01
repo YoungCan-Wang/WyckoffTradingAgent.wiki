@@ -90,7 +90,9 @@ Phase 3 同时产出 `parameter_stability.json` 与 `walk_forward_validation.jso
 `(signal_date, code, weight, exit_date)` 处理数及规则组 walk-forward；零处理暴露不能判定规则有效，
 候选五个窗口现金收益还必须全部为正且最大绝对回撤不超过 20%，不能只凭相对基线少亏获得 `pass`；
 通过后仍需人工推广评审。
-报告先比较 M 与 A、P 与 M，隔离 Spring 更低仓位的边际收益和回撤贡献。
+报告先比较 M 与 A、P 与 M，隔离 Spring 更低仓位的边际收益和回撤贡献；同时只用实际现金成交按信号、
+水温与退出原因汇总 P 组亏损贡献。run #88 中 P 仍在 2023/2024 亏损，主要环境亏损来自 NEUTRAL，
+信号侧集中在 LPS 与 SOS，因此下一轮不再围绕 Spring 叠加过滤器。
 触发器阈值由独立的 `backtest_trigger_calibration.yml` 标定：每周期先抓一次快照，再按“周期 × 单阈值值”并行重跑，避免单个 job 串行网格超过 6 小时。报告必须收齐每个周期和阈值的矩阵产物，才能解释 SOS/Spring/LPS 的样本外结论。
 
 回放阶段会在每个历史区间开始时预计算各股票在全部交易日的历史终点位置，日循环按整数位置切片，并复用
