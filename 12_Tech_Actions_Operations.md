@@ -52,7 +52,7 @@ A 股阶段顺序见主仓库
 | AI 研报、Step4、持仓诊断 | 对应 provider 的 API key、model；无默认 endpoint 时再配 base URL |
 | A/H/US 行情 | 对应市场启用的数据源 key 与套餐权限 |
 | 云端写入 | Supabase URL、service role 和需要时的 user ID |
-| Telegram / 飞书 | 对应 bot、chat 或 webhook；仅通知缺失通常不应让计算失败 |
+| Telegram / 飞书 | 对应 bot、chat 或 webhook；Step4 缺少 Telegram 通道会跳过，落库后推送失败会保留工单并显式失败 |
 
 `FUNNEL_DYNAMIC_POLICY` 是普通 Variable，优先配置在 GitHub Variables；`off / shadow / on` 的业务语义见
 主仓库 [SIGNAL_FEEDBACK_LOOP.md](https://github.com/YoungCan-Wang/WyckoffTradingAgent/blob/main/docs/SIGNAL_FEEDBACK_LOOP.md)。
@@ -86,6 +86,10 @@ Actions 使用 Secrets / Variables 注入环境，与开发者本地 `.env` 无�
 4. 候选是否完成跨日确认、数据质量和市场闸门。
 
 历史回放跳过 Step4 通常是安全边界，不是需要强行绕过的故障。
+
+### Step4 已落库但 Telegram 推送失败
+
+不要直接重跑 Step4。`trade_orders` 是 OMS 幂等事实源，Telegram 超时可能实际已经送达；系统会保留本轮工单并让任务失败，避免重跑 LLM/OMS 产生重复或冲突指令。先从 Supabase 核对本轮 `run_id` 与工单正文，再单独处理通知。只有订单写入后的数据库持久化失败才会按本轮 `run_id` 精确作废新工单；回滚失败会作为独立错误暴露。
 
 ### Signal Feedback 没有更新动态策略
 
