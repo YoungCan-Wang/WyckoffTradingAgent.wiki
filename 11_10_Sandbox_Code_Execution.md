@@ -21,7 +21,7 @@ Vercel Sandbox 的 Node SDK 只存在于 bridge 一侧；Worker 和 Pages 兼容
 2. **审批**：工具声明 `needsApproval: true`，Vercel AI SDK 在协议层要求用户确认，system prompt 只是第二道约束。
 3. **入队**：确认后 execute 复检白名单，并在入队边界统一检查沙箱创建额度（每用户每日上限 + 最小提交间隔，REST 和聊天工具共用同一份配额）；已配置 Redis 但限额服务不可用时拒绝创建，不降级到本地计数。一个 Redis 原子占位还限制每个用户同时只有一个 `queued` 或 `running` 任务；通过后写入 Redis `queued` 记录并发消息到 Cloudflare Queue。脚本只在队列消息中传递，不落 Redis、不进日志。
 4. **消费**：单并发消费者用 Redis 租约领取任务，签名调用 bridge；bridge 创建 `python3.13`、`deny-all`、单 vCPU 的一次性沙箱，截断 stdout/stderr 后连同用量写回 Redis 终态，沙箱本体 stop + delete。
-5. **回填**：推送为主、轮询兜底。存在未终态任务时，前端向 `GET /api/agent-runs/ws` 建立 WebSocket 连接，消费者在任务进入 `running` 或终态时把记录 POST 给按用户命名的 `AgentRunNotifier` Durable Object，由它广播到该用户所有打开的标签页；推送在线时轮询放宽到 15 秒，断开则回落到 2 秒轮询 `GET /api/agent-runs/:id`。轮询覆盖浏览器里保存的所有对话；终态**先写入所属对话的 localStorage，再在该对话仍在前台时更新 live chat**。用户点"解读结果"才把终态输出喂回模型。
+5. **回填**：推送为主、轮询兜底。存在未终态任务时，前端向 `GET /api/agent-runs/ws` 建立 WebSocket 连接，消费者在任务进入 `running` 或终态时把记录 POST 给按用户命名的 `AgentRunNotifier` Durable Object，由它广播到该用户所有打开的标签页；推送在线时轮询放宽到 15 秒，断开则回落到 2 秒轮询 `GET /api/agent-runs/:id`。工具返回排队记录时就把输出合并回原调用，仅移除已被输出取代的同 `toolCallId` 审批副本；此后轮询覆盖浏览器里保存的所有对话，并将状态**先写入所属对话的 localStorage，再在该对话仍在前台时更新 live chat**。用户点"解读结果"时，Worker 会再次移除旧对话中已有后续输出的早先审批副本，再把合法的工具结果序列交给模型。
 
 ## 关键设计取舍
 
@@ -30,6 +30,8 @@ Vercel Sandbox 的 Node SDK 只存在于 bridge 一侧；Worker 和 Pages 兼容
 **租约与调用超时的不变式。** 消费者领取任务靠 Redis 租约（180 秒）防止重复投递并行执行；Worker 调 bridge 的请求会在"沙箱超时 + 30 秒"后主动中止。这条不变式（**调用寿命 < 租约寿命**）保证挂起的调用先于租约失效，重复投递永远不会和一个还活着的执行窗口重叠——这是分布式任务系统里 fencing 思想的最小实现。
 
 **终态回填先持久化、后更新内存。** 轮询发现终态时先 `replaceToolOutput` 写进所属对话的 localStorage，若该对话仍在前台再同步 live chat。顺序反过来的话，用户在回填瞬间切走对话会让结果只更新了内存态，Redis TTL 过期后永久丢失。对话保存器合并时也优先保留已存储的终态，防止滞后的内存快照把它覆盖回去。
+
+**工具生命周期只删除已被取代的审批副本。** 审批续传可能让 AI SDK 暂时留下一个 `approval-responded` 消息和一个同 ID 的 `output-available` 消息；排队输出出现时就保留后者并移除前者。Worker 发送模型请求前重复执行相同的窄化清理，既修复新对话，也兼容浏览器里已经保存的旧历史，避免 OpenAI 兼容协议把孤立的 `assistant tool_calls` 判为非法；其他工具输出重复或乱序则保留为可见错误，不被静默改写。
 
 **过期即落定。** Redis 记录默认一小时过期；轮询收到 404 说明结果永远拿不回来了，前端把任务落定为"结果已过期"的失败终态并停止轮询，而不是无限重试。
 
