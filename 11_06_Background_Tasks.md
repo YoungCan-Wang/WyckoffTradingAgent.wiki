@@ -7,7 +7,7 @@
 - `screen_stocks`：全市场漏斗。
 - `generate_ai_report`：AI 深度研报。
 - `generate_strategy_decision`：攻防决策。
-- `evaluate_recommendation_events`：只读评估近期推荐事件及命中表现，同时按同日 observation 的水温、信号、行业和轨道输出结果上下文切片；缺失上下文进入 `unknown`，切片不直接产生交易许可。
+- `evaluate_recommendation_events`：只读评估近期推荐事件及命中表现。`signal_observations` 按 `id` 稳定分页，避免 1000 行截断；同日 observation 缺失时使用 tracking 行内字段补足。报告输出覆盖率、单维度及“水温 × 信号/行业”切片，10-29 个成熟样本仅 watch、至少 30 个才可评价，且不直接产生交易许可。
 - `run_backtest`：策略回测。
 
 执行方式：

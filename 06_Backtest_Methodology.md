@@ -90,8 +90,10 @@ Phase 3 同时产出 `parameter_stability.json` 与 `walk_forward_validation.jso
 亏损 12.71% 和 10.83%，说明继续缩仓只能减亏，不能证明信号具有正期望。run
 [30704303455](https://github.com/YoungCan-Wang/WyckoffTradingAgent/actions/runs/30704303455) 随后固定 P Top-N，
 用不补位方式分别禁止 NEUTRAL Spring、LPS、NEUTRAL EVR 和 CAUTION SOS；四组均未晋级。R 虽在 4/5
-窗口相对 P 改善且平均增益 +2.82pp，但 P 中直接 LPS 成交仅 8 笔，最近推荐事件的 33 条成熟 LPS 又显示
-5 日平均收盘 +0.79%，证据方向相反，不能据此禁止生产 LPS。Q/S/T 也跨窗口不稳。
+窗口相对 P 改善且平均增益 +2.82pp，但 P 中直接 LPS 成交仅 8 笔。修复 observation 分页和 tracking
+fallback 后，最近推荐事件的成熟 LPS 为 67 条，5 日平均收盘 −2.79%，仍好于全样本 −4.92%；
+NEUTRAL × LPS 的 40 条成熟样本为 −1.52%。这不足以证明全局禁用能赚钱，不能据此禁止生产 LPS。
+Q/S/T 也跨窗口不稳。
 
 因此 A/M/P 只保留手动复现，默认 Backtest Grid 不再运行策略消融；Q/R/S/T 实验 PR 关闭。报告仍要求
 真实 treatment exposure、五窗口全正、最大绝对回撤不超过 20% 和样本外有效，不能凭“相对少亏”晋级。
