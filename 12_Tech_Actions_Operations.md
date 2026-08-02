@@ -37,6 +37,7 @@ Worker `/api/health` 和 Pages `/chat`，也可手动触发；它失败说明生
 | 漏斗 → Signal Feedback | 漏斗先写 observation，feedback 晚些验收；两者不会互相等待 |
 | Fetch snapshot → Backtest Grid | grid 只读 artifact；快照缺失时不要让每个并行 job 重新拉数据 |
 | Backtest Grid → 策略治理 | 结构化确认、稳定性和 walk-forward 是晋级证据；Actions 绿色不是 `pass` |
+| Backtest Grid → 历史消融 | A/M/P 默认不复跑；只有显式 `run_strategy_compare=true` 才额外启动五个全市场任务 |
 | Maintenance → 滑动窗口表 | 只清理到期数据，不负责补跑失败的上游任务 |
 
 手动触发漏斗和 feedback 重叠时，feedback 只处理当时已落库的数据；遗漏 observation 会在下一次运行补上。

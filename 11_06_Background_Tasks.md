@@ -7,7 +7,7 @@
 - `screen_stocks`：全市场漏斗。
 - `generate_ai_report`：AI 深度研报。
 - `generate_strategy_decision`：攻防决策。
-- `evaluate_recommendation_events`：只读评估近期推荐事件及命中表现。
+- `evaluate_recommendation_events`：只读评估近期推荐事件及命中表现，同时按同日 observation 的水温、信号、行业和轨道输出结果上下文切片；缺失上下文进入 `unknown`，切片不直接产生交易许可。
 - `run_backtest`：策略回测。
 
 执行方式：
