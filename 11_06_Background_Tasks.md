@@ -34,8 +34,8 @@ flowchart TD
 
 ### 7.3 后台任务唤醒与 Workflow 等待边界
 
-- 工具后台任务完成后先进入通知队列。TUI 空闲时立即唤醒 Agent；若当前 turn 正在运行，则在本轮结束后处理。
-- `[SYSTEM NOTIFICATION]` 会追加到消息尾部，不会插到会话最前端；系统通知 turn 本身不创建 scratchpad。
+- 工具后台任务完成后先进入 `ConversationSession.input_queue`（`system_notification`）。TUI 空闲时立即唤醒 Agent；若当前 turn 正在运行，则在本轮结束后处理。
+- `[SYSTEM NOTIFICATION]` 会追加到消息尾部，不会插到会话最前端；系统通知 turn 本身不创建 scratchpad，失败后也不进入 ResumeTurn。
 - 整条动态 workflow 也可由 TUI 自动提交到后台运行，这与单个 `background=True` 工具是两层机制。
 - `WorkflowExecutor` 遇到返回 `task_id` 的后台工具时，会最多等待 45 秒尝试衔接结果；直接 `delegate_to_*` 不负责等待，仍由主 Agent 通过通知或 `check_background_tasks` 继续。
 

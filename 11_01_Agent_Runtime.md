@@ -118,6 +118,12 @@ flowchart TD
 | `retry` | Loop Guard（循环守卫）触发 | 强制模型补调用必需工具 |
 | `usage` | Provider（模型适配层）token（模型令牌）统计 | 状态栏计费/用量 |
 | `done` | 最终回答 | 保存 chat log（聊天日志），结束本轮 |
+| `turn_cancelled` | 用户取消 / `cancel_check` | Session 进入 `CANCELLED`，可 ResumeTurn |
+| `turn_failed` | 未捕获异常（先发事件再 re-raise） | Session 进入 `FAILED`，含 `failure.kind` |
+
+Runtime 终态契约：正常结束发 `done`；取消发 `turn_cancelled`；异常先发 `turn_failed` 再向上抛。工具批次间隙轮询 `cancel_check`。`run_stream(..., resume_from=TurnCheckpoint)` 可跳过已完成的 `tool_call_id`（写操作不可盲目 skip）。
+
+会话层谁消费这些终态、短「继续」如何仲裁，见[(十一) Conversation Turn 会话状态机](11_11_Conversation_Turn)；本页不展开会话生命周期。
 
 ---
 
