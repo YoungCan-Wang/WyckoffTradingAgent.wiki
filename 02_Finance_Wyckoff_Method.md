@@ -23,7 +23,7 @@ WyckoffAgent 使用威科夫方法，不是为了让 AI 讲形态故事，而是
 | 信号 | 系统角色 | 代码侧关注 |
 |------|----------|------------|
 | Spring | 低位震仓后的重新站回 | 跌破支撑后收回、量能放大、位置不能过高 |
-| LPS | 突破后的低风险回踩 | 多头趋势、回踩均线、成交量明显萎缩 |
+| LPS | SOS 越过 Creek 后的低风险回踩 | 守住 Creek/MA20，近期量能中位数相对前 60 日中位数明显萎缩；普通均线回踩归 Trend Pullback |
 | SOS | 区间突破和趋势确认 | 突破阻力、量能确认、避免假突破 |
 | EVR | 放量抗跌和底部承接 | 放量但价格不崩、位置偏低、排除高位派发 |
 | Compression | 供应枯竭后的蓄势 | ATR 收窄、量能萎缩、结构不能处于阴跌 |
@@ -62,6 +62,6 @@ WyckoffAgent 使用威科夫方法，不是为了让 AI 讲形态故事，而是
 - 主线买点优先认 **MA5 / MA10 / MA20 回踩** 与平台再突破，不只等年线附近的左侧吸筹。
 - 实盘主仓是「主线趋势书」；Spring/LPS 等结构票是轻仓「观察书」。
 - `candidate_theme / candidate_phase / candidate_role` 由程序确定并贯穿推荐、信号和执行记录；模型只能解释，不能改写或编造。
-- `confirmed`、起跳板和主线核心都是研究状态，不自动等于 BUY；只有市场闸门和 OMS 允许，才进入次日开盘执行候选。
+- `DETECTED`、`SURVIVED`、起跳板和主线核心都是研究状态，不自动等于 BUY；只有 `VALIDATED`（库内 `confirmed`）、市场闸门和 OMS 同时允许，才进入次日开盘执行候选。
 
 完整术语解释、英文缩写和基础定义统一维护在 [GLOSSARY.md](https://github.com/YoungCan-Wang/WyckoffTradingAgent/blob/main/GLOSSARY.md)。

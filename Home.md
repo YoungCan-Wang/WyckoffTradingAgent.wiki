@@ -37,6 +37,6 @@ Wiki 解释“为什么这样设计”；主仓库文档维护“代码现在如
 
 - 先看环境，再看主线，再看个股买点。
 - AI 负责解释和风险审计，不能绕过规则、市场闸门或 OMS。
-- Shadow、pending、confirmed、起跳板都不自动等于 BUY。
+- 状态链为 `DETECTED → SURVIVED → VALIDATED → OMS_APPROVED`；库内 `confirmed` 是 `VALIDATED` 的兼容值，前两层和起跳板结构都不自动等于 BUY。
 - 研究必须保留数据口径、代码版本、失效条件和回滚路径。
 - Actions 成功只表示任务完成，不代表策略已经证明可赚钱。
