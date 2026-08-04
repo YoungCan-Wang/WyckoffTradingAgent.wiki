@@ -8,7 +8,7 @@
 [docs/ARCHITECTURE.md](https://github.com/YoungCan-Wang/WyckoffTradingAgent/blob/main/docs/ARCHITECTURE.md)。
 本页只解释设计边界与取舍。
 
-`AgentRuntime`（智能体运行时）负责模型↔工具闭环，见[(一) 运行时 Loop](11_01_Agent_Runtime)。本页是 Runtime **之上** 的会话控制器：TUI 渲染与按键，Session 拥有 `ActiveTurn`（当前轮次）和 `input_queue`（输入队列）。
+`AgentRuntime`（智能体运行时）负责模型↔工具闭环，见[(一) 运行时 Loop](11_01_Agent_Runtime)。本页是 Runtime **之上** 的会话控制器：TUI 渲染与按键，Session 拥有 `ActiveTurn`（当前轮次）、`input_queue`（下一轮排队）和 `steering_queue`（本轮转向）。
 
 ```mermaid
 flowchart LR
@@ -76,7 +76,7 @@ stateDiagram-v2
 | `failed` | 异常结束，保留可 Resume 句柄 |
 | `completed` | 成功结束并清空 ActiveTurn |
 
-状态栏由 phase 驱动（如 `turn:streaming`、`turn:failed`），队列深度显示为 `queued:N`。
+状态栏由 phase 驱动（如 `turn:streaming`、`turn:failed`），并可显示 `queued:N` / `steer:N`。
 
 ---
 
@@ -88,10 +88,21 @@ stateDiagram-v2
 2. **Pending workflow 审批**：批准 / 拒绝 / 修订；短「继续」可以等于 approve（批准）。
 3. **ResumeTurn**：当前 turn 为 `failed` / `cancelled`，输入是短继续短语，且**不含**显式 `workflow` / `工作流` / `wf_*` → 重试**原问题**。
 4. **ResumeWorkflow**：短继续且存在可续 workflow → 展开为 workflow 续跑提示。
-5. **EnqueueInput**：turn 仍在运行中 → 入 `input_queue`。
-6. **SubmitNewTurn**：新问题；同时放弃旧 Failed / Cancelled handle。
+5. **SteerTurn**：turn 仍在运行中，且输入是 `!指令` 或 `/steer …` → 入 `steering_queue`（**本轮**下一跳生效，不杀 turn）。
+6. **EnqueueInput**：turn 仍在运行中的普通文本 → 入 `input_queue`（**下一轮**再发）。
+7. **SubmitNewTurn**：新问题；同时放弃旧 Failed / Cancelled handle。
 
 短继续短语的判定复用 `is_recent_workflow_followup()`（是否像「接着刚才那个」），但只作辅助函数，不再作为 TUI 旁路直接改写用户输入。
+
+忙时三种输入语义（安卓对标）：
+
+| 意图 | 行为 | 对标 |
+|---|---|---|
+| **queue**（默认） | 等当前 Job 结束再启下一个 | WorkManager 排队 |
+| **steer**（`!` / `/steer`） | 改正在跑的 Job 参数（注入 messages） | 更新进行中 Work 的输入 |
+| **cancel**（Ctrl+C） | 协作取消 + checkpoint；可「继续」 | `CancellationSignal` |
+
+状态栏可显示 `queued:N` 与 `steer:N`。turn 完成 / 取消 / 失败 / abandon 时清空 `steering_queue`，避免残留指令串到无关新问题。
 
 ---
 
@@ -126,6 +137,7 @@ Session 只认明确终态，不再靠「generator（生成器）静默结束」
 
 - Ctrl+C：立即进入 `cancelling` 并停 spinner（加载动画）。
 - `cancel_event`（取消事件）在新 turn 的 `begin_turn` 时清理；worker 启动时**不得**清掉已置位的取消，否则会丢掉 Submitted 阶段的中断。
+- Runtime 在发出 `turn_cancelled` 前会为未应答的 `tool_call` 补齐 aborted toolResult（见[(一)](11_01_Agent_Runtime)），保证对话历史可 hard resume。
 
 Scratchpad（运行追踪文件）中断检测改为显式 banner（横幅提示）：恢复会话历史后提示用户输入「继续」，不再静默自动重发，见[(八) Scratchpad](11_08_Scratchpad)。
 
@@ -133,9 +145,10 @@ Scratchpad（运行追踪文件）中断检测改为显式 banner（横幅提示
 
 ### 11.6 边界与未对齐项
 
-- **CLI / TUI 专属**：Web 读盘室尚未共用同一套 ResumeTurn vs workflow resume 契约；对齐作为后续单独变更。
+- **CLI / TUI 专属**：Web 读盘室没有同构的 `ConversationSession` / SteerTurn；它用 message queue + 软「继续本轮」+ AI SDK 审批。见[(九) 多端应用适配](11_09_Platform_Channels)。
 - **不替代** pending workflow 审批、`build_resume_prompt`（workflow 续跑提示构造）或 Loop Guard 的 `_internal_retry`（内部纠偏重试）。
 - **Hard resume** 跳过已完成只读工具；写操作（持仓更新、写文件、执行命令等）必须重新确认，不可因 checkpoint 存在就静默 skip（跳过）。
+- **Workflow 路径**暂不注入 `steer_drain`；转向目前主要服务 direct `AgentRuntime`。
 
 ---
 

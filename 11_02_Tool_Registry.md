@@ -7,28 +7,29 @@ CLI（命令行）工具系统在 `cli/tools.py`：
 - `ToolRegistry`：工具注册表，负责 provider（模型适配层）/ context（上下文）注入、确认回调、后台任务提交和实际执行。
 - `ToolContext`：工具上下文，跨工具共享 `state`、`provider`、`registry`、`on_progress`，也是 sub-agent（子智能体）委派的桥。
 
-CLI（命令行）当前注册 27 个工具：
+CLI（命令行）当前注册工具（以 `cli/tools.py` 为准）：
 
 | 类型 | 工具 |
 |---|---|
-| 金融分析 | `search_stock_by_name`、`analyze_stock`、`portfolio`、`get_market_overview`、`get_market_history`、`screen_stocks`、`generate_ai_report`、`generate_strategy_decision`、`query_history`、`evaluate_recommendation_events`、`run_backtest`、`research_hypothesis`、`query_news_intelligence` |
+| 金融分析 | `search_stock_by_name`、`analyze_stock`、`portfolio`、`get_market_overview`、`get_market_history`、`screen_stocks`、`generate_ai_report`、`generate_strategy_decision`、`query_history`、`evaluate_recommendation_events`、`run_backtest`、`research_hypothesis` |
 | 风控 / 诊断 | `reassess_profile`、`diagnose_backend` |
 | 数据修改 | `update_portfolio`、`record_trade_fill` |
 | 后台任务 | `check_background_tasks` |
 | 交互 / Skill（技能） | `ask_user_question`、`execute_skill` |
 | Sub-agent（子智能体）委派 | `delegate_to_research`、`delegate_to_analysis`、`delegate_to_trading` |
-| 本地工具 | `exec_command`、`read_file`、`write_file`、`web_fetch` |
+| 本地工具 | `exec_command`、`read_file`、`write_file`、`browser_research`（本机 Chrome CDP） |
 
 调度策略：
 
-- `concurrency_safe=True`（并发安全）的工具可在同一轮连续工具调用中并行执行，最大 `ThreadPoolExecutor(max_workers=5)`（5 线程线程池）。
+- **prepare 预检**：`ToolRegistry.prepare` → `ToolSurface.prepare_call` 在真正执行前做存在性、温和类型 Convert、schema/scope 校验；Runtime 还会拦过早 `ask_user_question`。失败以结构化错误回灌模型。
+- `concurrency_safe=True`（并发安全）的工具可在同一轮连续工具调用中并行执行，最大 `ThreadPoolExecutor(max_workers=5)`；**结果按原始 tool_call 顺序写回** messages。
 - 非并发安全工具串行执行，避免写操作、后台任务或外部副作用互相踩踏。
-- `requires_approval=True`（需要用户审批）的工具在 TUI 中弹确认框：允许一次、总是允许、修改后执行或拒绝。
+- `requires_approval=True`（需要用户审批）的工具在 TUI 中弹确认框：允许一次、总是允许、修改后执行或拒绝（审批在 `execute`，不在 prepare）。
 - `background=True`（后台执行）且 TUI 注入了 `BackgroundTaskManager`（后台任务管理器）时，工具立即返回 `task_id`（任务编号），实际任务在 daemon thread（守护线程）中运行。
 
-当前并发安全工具（共 11 个）：
+当前并发安全工具：
 
-`search_stock_by_name`、`analyze_stock`、`portfolio`、`get_market_overview`、`get_market_history`、`query_history`、`research_hypothesis`、`reassess_profile`、`diagnose_backend`、`query_news_intelligence`、`execute_skill`
+`search_stock_by_name`、`analyze_stock`、`portfolio`、`get_market_overview`、`get_market_history`、`query_history`、`research_hypothesis`、`reassess_profile`、`diagnose_backend`、`execute_skill`
 
 当前高风险确认工具：
 

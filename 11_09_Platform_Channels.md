@@ -16,10 +16,20 @@ Web（网页端）基础工具包括 13 个：
 
 与 CLI（命令行）的差异：
 
-- Web（网页端）没有本地 shell/file/web_fetch（命令行、文件、网页抓取）工具；Python 计算通过隔离的云端沙箱异步执行。
+- Web（网页端）没有本地 shell/file/`browser_research`（命令行、文件、本机 CDP 搜索）工具；Python 计算通过隔离的云端沙箱异步执行。
 - Web（网页端）没有 CLI SQLite（命令行本地轻量数据库）记忆和 scratchpad（运行追踪文件）。
 - Web（网页端）调仓是 `plan_portfolio_update` + `execute_portfolio_update` 两步；`execute_portfolio_update` 与 `run_python_research` 都声明了 AI SDK 的 `needsApproval: true`，确认边界在协议层，而不只是 system prompt（系统提示词）约定。
 - Web（网页端）的 `screen_stocks` 是读取最新漏斗结果，不是在用户请求时启动 CLI（命令行）后台漏斗。
+- **Loop 治理不与 CLI 同构**：内层 ReAct 由 Vercel AI SDK `streamText` 托管；自有代码只做 outer `decideAgentLoop` 续跑、审批归一化与前端 UX。不移植 CLI 的 prepareToolCall / steering / doom-loop / TurnPhase。
+
+读盘室前端队列与中断（`chat-state.ts` / `chat.tsx`）：
+
+| 行为 | 现状 |
+|---|---|
+| 忙时输入 | `useMessageQueue` 最多 5 条；当前回复结束后自动发送 |
+| 待审批时 | 存在 `approval-requested` tool part 时**暂停**队列派发，避免未批准就发出下一条 |
+| 停止 | `chat.stop()` 后将 run ledger 标为 `interrupted`（保留「继续本轮」横幅），不再清空 checkpoint |
+| 继续本轮 | 软续写 prompt；无 CLI 式 hard `completed_tool_call_ids` resume |
 
 ---
 

@@ -20,14 +20,21 @@ flowchart TD
     K -->|text_delta| T["流式渲染"]
     K -->|thinking_delta| R["推理内容记录"]
     K -->|tool_calls| A["追加 assistant tool message"]
-    A --> B["按工具并发安全性分批"]
-    B --> E["执行工具"]
+    A --> Prep["prepareToolCall<br/>存在 / schema+Convert / scope"]
+    Prep -->|reject| O0["tool_error 结构化回灌"]
+    Prep -->|accept| B["按工具并发安全性分批"]
+    B --> E["执行工具（结果按 call 序写回）"]
     E --> O["tool observation 回灌 messages"]
+    O0 --> O
     O --> C
+    K -->|finish length / 轮次触顶| AC["decide_agent_loop<br/>自动续跑 ≤2"]
+    AC --> C
     K -->|无工具调用| G["Loop Guard 循环守卫检查必需工具"]
     G -->|漏调| P["注入 retry user message"]
     P --> C
-    G -->|完成| D["done event / 保存日志"]
+    G -->|完成| Steer{"steering_queue 非空?"}
+    Steer -->|是| C
+    Steer -->|否| D["done event / 保存日志"]
 ```
 
 简版图只表达一件事：**Agent 不是一次模型问答，而是“模型推理 → 工具执行 → 观察结果回灌 → 再次推理”的闭环**。先看这张图可以快速建立整体理解，再继续阅读后面的工程细节。
@@ -116,6 +123,8 @@ flowchart TD
 | `model_start` | 多轮工具调用的新一轮模型推理 | 恢复“思考中”状态 |
 | `compaction` | 上下文被压缩 | 提示消息条数变化 |
 | `retry` | Loop Guard（循环守卫）触发 | 强制模型补调用必需工具 |
+| `continuation` | `decide_agent_loop` 自动续跑 | 输出截断 / 轮次触顶 / 未完成必需工具 |
+| `steered` | 本轮注入转向指令 | TUI 提示；下一跳 model 可见 `<steering>` |
 | `usage` | Provider（模型适配层）token（模型令牌）统计 | 状态栏计费/用量 |
 | `done` | 最终回答 | 保存 chat log（聊天日志），结束本轮 |
 | `turn_cancelled` | 用户取消 / `cancel_check` | Session 进入 `CANCELLED`，可 ResumeTurn |
@@ -123,7 +132,19 @@ flowchart TD
 
 Runtime 终态契约：正常结束发 `done`；取消发 `turn_cancelled`；异常先发 `turn_failed` 再向上抛。工具批次间隙轮询 `cancel_check`。`run_stream(..., resume_from=TurnCheckpoint)` 可跳过已完成的 `tool_call_id`（写操作不可盲目 skip）。
 
-会话层谁消费这些终态、短「继续」如何仲裁，见[(十一) Conversation Turn 会话状态机](11_11_Conversation_Turn)；本页不展开会话生命周期。
+### 1.4a prepare / 取消配对 / 并发保序 / 自动续跑
+
+相对早期「执行时再校验」的实现，当前 CLI loop 对齐了生产级 agent 的几道保护层（产品形态与 coding agent 的 Pi loop 不同，但语义同类）：
+
+| 机制 | 位置 | 行为 |
+|---|---|---|
+| **prepareToolCall** | `cli/prepare_tool_call.py` + `ToolSurface.prepare_call` + `ToolRegistry.prepare` | 执行前：允许范围 → 存在性 → 温和类型 Convert（如 `"30"`→`30`）→ schema/scope → 过早 `ask_user` 拦截。失败以结构化 `code` 回灌，不进 handler。高风险审批仍在 `execute`。 |
+| **并发结果保序** | `_execute_concurrent_batch` | 线程池并发执行，**按原始 tool_call 顺序**写回 messages（不是完成序）。 |
+| **取消配对** | `run_stream` catch `AgentCancelled` → `_pair_unanswered_tool_calls` | Ctrl+C 后为未应答的 `tool_call` 补齐 `Operation aborted` toolResult，避免历史出现裸 tool_call，便于 hard resume。 |
+| **自动续跑** | `cli/agent_loop.py::decide_agent_loop` | Provider 可发 `finish`（`length` 等）。截断 / 单段轮次触顶 / 必需工具未完成 → 注入续跑 prompt，最多 2 次；与用户「继续」ResumeTurn **分层**。 |
+| **Steering** | Session `steering_queue` + `_inject_steering` | 见[(十一)](11_11_Conversation_Turn)；本页只消费 drain 结果。 |
+
+会话层谁消费这些终态、短「继续」与转向如何仲裁，见[(十一) Conversation Turn 会话状态机](11_11_Conversation_Turn)。
 
 ---
 
