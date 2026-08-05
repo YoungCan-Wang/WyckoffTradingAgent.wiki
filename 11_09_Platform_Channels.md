@@ -12,11 +12,13 @@ Web（网页端）基础工具包括 13 个：
 
 `search_stock`、`view_portfolio`、`market_overview`、`market_history`、`query_recommendations`、`query_attribution`、`plan_portfolio_update`、`execute_portfolio_update`、`analyze_stock`、`screen_stocks`、`generate_ai_report`、`generate_strategy_decision`、`intraday_analysis`
 
-沙箱开启（`AGENT_SANDBOX_ENABLED=true`）且当前用户在白名单内时，`worker-chat.ts` 会额外注入第 14 个工具 `run_python_research`（`needsApproval`，用户确认后进入云端沙箱异步执行），详见 [(十) 云端沙箱代码执行](11_10_Sandbox_Code_Execution)。
+当读盘室供应商为 DeepSeek、模型为 `deepseek-v4-flash`、且 `base_url` 指向官方 `https://api.deepseek.com` 时，额外注入服务端 `web_search`（Responses API 联网搜索，非本机 CDP）。搜索结果仅当轮有效；切换到 Chat Completions 模型前会折叠历史中的该工具部件，避免非法 `tool_calls`。
+
+沙箱开启（`AGENT_SANDBOX_ENABLED=true`）且当前用户在白名单内时，`worker-chat.ts` 会额外注入 `run_python_research`（`needsApproval`，用户确认后进入云端沙箱异步执行），详见 [(十) 云端沙箱代码执行](11_10_Sandbox_Code_Execution)。
 
 与 CLI（命令行）的差异：
 
-- Web（网页端）没有本地 shell/file/`browser_research`（命令行、文件、本机 CDP 搜索）工具；Python 计算通过隔离的云端沙箱异步执行。
+- Web（网页端）没有本地 shell/file/`browser_research`（命令行、文件、本机 CDP 搜索）工具；公开网页检索在 DeepSeek v4-flash 下走服务端 `web_search`，其余情况不可用。Python 计算通过隔离的云端沙箱异步执行。
 - Web（网页端）没有 CLI SQLite（命令行本地轻量数据库）记忆和 scratchpad（运行追踪文件）。
 - Web（网页端）调仓是 `plan_portfolio_update` + `execute_portfolio_update` 两步；`execute_portfolio_update` 与 `run_python_research` 都声明了 AI SDK 的 `needsApproval: true`，确认边界在协议层，而不只是 system prompt（系统提示词）约定。
 - Web（网页端）的 `screen_stocks` 是读取最新漏斗结果，不是在用户请求时启动 CLI（命令行）后台漏斗。
