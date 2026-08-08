@@ -35,6 +35,7 @@ Worker `/api/health` 和 Pages `/chat`，也可手动触发；它失败说明生
 | 盘前风险 → Step4 / 次日执行 | 状态缺失或过期按 fail-closed 禁新仓，不能用另一个 `NORMAL` 覆盖 |
 | 盘前动作 → OMS | 只使用 `EXIT / TRIM / HOLD / PROBE / ATTACK`；`CAUTION` 仅开放 PROBE，硬拦截状态只管理旧仓 |
 | 漏斗 → Signal Feedback | 漏斗先写 observation，feedback 晚些验收；两者不会互相等待 |
+| A 股漏斗 → 强势股复盘 | 漏斗上传不含 K 线的逐股 as-run trace；Review 按前一交易日精确下载，避免用新代码重跑旧日 |
 | Fetch snapshot → Backtest Grid | grid 只读 artifact；快照缺失时不要让每个并行 job 重新拉数据 |
 | Backtest Grid → 策略治理 | 结构化确认、稳定性和 walk-forward 是晋级证据；Actions 绿色不是 `pass` |
 | Backtest Grid → 历史消融 | A/M/P 默认不复跑；只有显式 `run_strategy_compare=true` 才额外启动五个全市场任务 |
@@ -76,6 +77,13 @@ Actions 使用 Secrets / Variables 注入环境，与开发者本地 `.env` 无�
 
 日志通常包含 `snapshot missing file`。比较 fetch 的 `upload-artifact` 路径与 grid 的 `download-artifact`
 路径、artifact 名和周期 key；不要用临时网络重拉掩盖快照契约错误。
+
+### 强势股复盘找不到生产 trace
+
+先确认前一交易日对应的成功 `Wyckoff Funnel` run 中存在
+`artifacts/review_trace_YYYYMMDD.json.gz`，再检查 artifact 是否过期、目标日期是否为真实前一交易日以及
+Review 是否具备 `actions: read`。定时任务不会静默启动完整全市场回放；需要临时补跑时手动触发并显式勾选
+`allow_full_funnel_fallback`。trace 只占用既有 GitHub Actions artifact，不写新 Supabase 表。
 
 ### Step4 被跳过
 

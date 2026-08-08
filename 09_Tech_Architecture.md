@@ -73,6 +73,7 @@ Agent Runtime、工具审批、上下文、记忆、后台任务和委派的机�
 | 用户持仓与设置 | Supabase，按用户隔离 | 不与共享信号混写权限 |
 | CLI 状态、同步副本、记忆 | 本地 SQLite | 支持离线与跨会话能力 |
 | 回测输入 | Snapshot artifacts | 固定数据口径，避免并行任务重复拉行情 |
+| 强势股归因 | Daily Job review trace artifact | 保存逐股阶段与原因，不含 K 线；按交易日复用生产 as-run 证据，不新增 Supabase 存储 |
 
 A 股漏斗中的 ETF 增强是独立旁路：ETF 只在 L3 共振时临时加入局部输入，不写回 A 股行情池或行业映射，
 因此不会进入 A 股市场广度、RPS、资金流和股票候选排序。`signal_pending` 则按
