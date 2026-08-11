@@ -133,7 +133,7 @@ watch_score = 0.25×q20 + 0.20×q5 + 0.05×q3
 | sector_bonus | 板块状态修正 | -0.15 至 +0.03 |
 | extension_penalty | 20 日 / 5 日涨幅过度延展惩罚 | 最高 0.40 |
 
-威科夫信号质量（trigger_q）是最大权重，这符合传统候选“以量价结构为核心”的定位。`extension_penalty` 会对 20 日涨幅超过 45% 或 5 日涨幅超过 18% 的加速延展逐步扣分，避免排序追高。主线候选另算 `mainline_score = 0.30×theme_score + 0.25×stock_role_score + 0.20×quality_score + 0.25×timing_score` 并限制到 0-1；timing 未过关时只能观察。
+威科夫信号质量（trigger_q）是最大权重，这符合传统候选“以量价结构为核心”的定位。`extension_penalty` 会对 20 日涨幅超过 45% 或 5 日涨幅超过 18% 的加速延展逐步扣分，避免排序追高。主线候选另算 `mainline_score = 0.30×theme_score + 0.25×stock_role_score + 0.20×quality_score + 0.25×timing_score` 并限制到 0-1；timing 未过关时只能观察。主题雷达候选进入主线引擎前还要用当日概念或行业元数据复核主题归属，旧快照标签不能单独形成主线种子。
 
 ---
 

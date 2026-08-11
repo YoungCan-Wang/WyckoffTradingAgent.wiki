@@ -34,8 +34,10 @@ Worker `/api/health` 和 Pages `/chat`，也可手动触发；它失败说明生
 |------|----------|
 | 盘前风险 → Step4 / 次日执行 | 状态缺失或过期按 fail-closed 禁新仓，不能用另一个 `NORMAL` 覆盖 |
 | 盘前动作 → OMS | 只使用 `EXIT / TRIM / HOLD / PROBE / ATTACK`；`CAUTION` 仅开放 PROBE，硬拦截状态只管理旧仓 |
-| 漏斗 → Signal Feedback | 漏斗先写 observation，feedback 晚些验收；两者不会互相等待 |
+| 漏斗 → Signal Feedback | 漏斗先写 observation，feedback 晚些验收；只结算缺失/`pending` horizon，同股共享一次行情拉取 |
 | A 股漏斗 → 强势股复盘 | 漏斗上传不含 K 线的逐股 as-run trace；Review 按前一交易日精确下载，避免用新代码重跑旧日 |
+| Signal Feedback → Reflection | 周五归因完成后在同一 workflow 续跑 shadow 反思；手动触发可立即补跑 |
+| 美股漏斗 → 推荐表现 | 美股收盘后同一 workflow 先写推荐、再刷新表现，不另起重复 runner |
 | Fetch snapshot → Backtest Grid | grid 只读 artifact；快照缺失时不要让每个并行 job 重新拉数据 |
 | Backtest Grid → 策略治理 | 结构化确认、稳定性和 walk-forward 是晋级证据；Actions 绿色不是 `pass` |
 | Backtest Grid → 历史消融 | A/M/P 默认不复跑；只有显式 `run_strategy_compare=true` 才额外启动五个全市场任务 |
@@ -53,6 +55,7 @@ A 股阶段顺序见主仓库
 |------|----------|
 | AI 研报、Step4、持仓诊断 | 对应 provider 的 API key、model；无默认 endpoint 时再配 base URL |
 | A/H/US 行情 | 对应市场启用的数据源 key 与套餐权限 |
+| 持仓总权益折算 | 默认使用 ECB 参考汇率；若券商口径不同，配置 `PORTFOLIO_HKD_CNY_RATE` / `PORTFOLIO_USD_CNY_RATE` |
 | 云端写入 | Supabase URL、service role 和需要时的 user ID |
 | Telegram / 飞书 | 对应 bot、chat 或 webhook；Step4 缺少 Telegram 通道会跳过，落库后推送失败会保留工单并显式失败 |
 
@@ -110,6 +113,9 @@ Review 是否具备 `actions: read`。定时任务不会静默启动完整全市
 4. registry 是否处于 `EXPERIMENTAL / RETIRED`；
 5. Shadow 模式是否真的写出 `signal_policy_shadow_runs`；
 6. 归因报告是否过期，正式 gate 是否仍被回测或人工复核阻断。
+
+已经是 `done` 的 horizon 不会重复写入或重拉行情；日志中的 `unsettled` 为零通常表示没有待结算数据，
+不是任务失效。策略反思只在周五定时运行或手动触发时执行。
 
 字段含义和展示优先级只在主仓库反馈文档维护，Wiki 不再复制。
 

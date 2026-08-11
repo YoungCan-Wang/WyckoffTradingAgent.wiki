@@ -42,7 +42,7 @@ flowchart TB
 Step3 默认总输入 5 只，跨日 `VALIDATED` 优先保留最多 3 席，剩余席位再从当日 `selected_for_ai` 按漏斗顺序填充，避免已验证信号被上下文上限裁掉。
 | Step4 OMS | 结合账户、市场闸门和风控生成持仓动作 | 不创造上游未批准候选；不持久化未成交 EXIT 止损 |
 | 持仓诊断 | 用建仓后的日线结构检查已有仓位 | 不用建仓前高点反杀新仓，不替代 OMS |
-| Signal Feedback | 计算后续收益、回撤和信号健康度 | 不在同一轮反向修改已完成结果 |
+| Signal Feedback | 增量计算后续收益、回撤和信号健康度；周五续跑 Reflection Shadow | 不重复计算已完成 horizon，不在同一轮反向修改已完成结果 |
 
 A 股完整阶段顺序和写表关系见主仓库
 [A_SHARE_FUNNEL_FLOW.md](https://github.com/YoungCan-Wang/WyckoffTradingAgent/blob/main/docs/A_SHARE_FUNNEL_FLOW.md)；
@@ -74,6 +74,11 @@ Agent Runtime、工具审批、上下文、记忆、后台任务和委派的机�
 | CLI 状态、同步副本、记忆 | 本地 SQLite | 支持离线与跨会话能力 |
 | 回测输入 | Snapshot artifacts | 固定数据口径，避免并行任务重复拉行情 |
 | 强势股归因 | Daily Job review trace artifact | 保存逐股阶段与原因，不含 K 线；按交易日复用生产 as-run 证据，不新增 Supabase 存储 |
+
+持仓账本的所有应用写入口（CLI/MCP、Web 持仓页、Web Agent）在完整修改后统一刷新
+`portfolios.total_equity`：持仓按 TickFlow 最新可用报价计价，港美股按 ECB 参考汇率折算人民币。
+批量修改和成交回填只在现金与持仓均写完后估值一次；只要有一只非零持仓缺行情或汇率，就保留旧总权益并
+返回告警，不能用成本价或部分市值伪装刷新成功。券商结算口径可用主仓库文档列出的 FX 环境变量覆盖。
 
 A 股漏斗中的 ETF 增强是独立旁路：ETF 只在 L3 共振时临时加入局部输入，不写回 A 股行情池或行业映射，
 因此不会进入 A 股市场广度、RPS、资金流和股票候选排序。`signal_pending` 则按

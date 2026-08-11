@@ -114,6 +114,7 @@ safety_cushion_ratio = safety_cushion / principal_baseline
 | 环境闸门 | `market_trade_mode` + Step4 OMS | RISK_ON/弱市默认禁止新开；NEUTRAL 才主攻 |
 | 时间管理 | `holding_time_policy` | 非主线约 5 日兑现；主线约 15 日 + 结构破位 |
 | 灾难地板 | Step4 / 持仓诊断 hard stop | 约 **-12%**，不是日常洗盘线 |
+| 候选结构止损 | 漏斗送审护栏 | 参考支撑距现价超过 12% 时不送审；全部市场状态和主线候选均不豁免 |
 | 新仓止损语义 | Step4 / 持仓诊断 | 结构退出只看建仓后路径；倒挂止损不得触发或反写未成交 EXIT |
 | 低相关组合 | 策略分组与回测报告 | 主线书 + 结构书 + 多市场至少分散 |
 | 回测不等于实盘 | 回测报告 | 单独展示最大回撤、连续亏损、VaR、CVaR、滑点敏感性 |
