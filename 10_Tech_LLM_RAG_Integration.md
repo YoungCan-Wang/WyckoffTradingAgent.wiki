@@ -60,7 +60,7 @@ AI 不直接看原始数据，也不直接下单。它夹在"已经过滤好的�
 - Web（网页端）实现：`web/packages/shared/src/chat-tools.ts` 的 `execAnalyzeStock`
 - 核心诊断：`core/holding_diagnostic.py` + `core/wyckoff_engine.py`
 - Prompt（提示词）：`core/prompts.py`
-- 用途：用户指定一只股票，做深度威科夫结构分析
+- 用途：用户指定一只股票，先做独立质量、估值和事件风险判断，再用威科夫结构与量价决定交易时机。未进入威科夫漏斗不等于公司质量差
 
 ### C. 对话 Agent（智能体）（Web 网页端 + CLI 命令行）
 
@@ -108,6 +108,18 @@ RAG（检索增强生成）的作用不是替代模型，而是**补充模型没
 | 候选股的分类评审 | 实盘风险控制 |
 
 一句话：**AI 建议 ≠ 自动下单**。生产默认只允许 AI 否决或降低规则风险权限，不允许把观察升级为买入；执行权永远在风控引擎（Step4）。
+
+### 证据、账户和动作时机契约
+
+交互单股、组合诊断和 Step4 使用同一组边界：
+
+- `analysis_mode=standalone_equity` 先判断股票自身质量与价格时机；`portfolio_rebalance` 才比较账户内角色；`wyckoff_screen` 只解释漏斗研究状态。
+- 默认 `capital_scope=account_only`。账户现金、持仓权重和总权益只代表当前证券账户；用户未提供完整可投资资产时，AI 不得只因本账户集中度或现金比例要求卖出。
+- 行情、基本面、估值和新闻分别标记可用性与时点；缺失证据不得补写。`confidence` 表示输入证据支持度，不是上涨概率。
+- 卖出分为 `WARNING / CONFIRMED_BREAK / HARD_RISK`。WARNING 只能观察；只有收盘确认破位或硬风险能生成 TRIM / EXIT。
+- `action_timing` 区分 `NOW / CLOSE_CONFIRM / NEXT_SESSION_IF / ON_REBOUND / WAIT`。接近日内低点且未确认时不得机械杀跌；新开仓高开或脱离支撑时不得追价。
+
+Step4 的解析器会把缺少风险级别或可执行时机的模型卖出自动降级为 HOLD；系统硬止损仍可独立覆盖模型。
 
 ### 版本化 LLM 决策注释
 

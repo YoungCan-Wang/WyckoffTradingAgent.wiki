@@ -21,6 +21,7 @@ Web（网页端）基础工具包括 13 个：
 - Web（网页端）没有本地 shell/file/`browser_research`（命令行、文件、本机 CDP 搜索）工具；公开网页检索在 DeepSeek v4-flash 下走服务端 `web_search`，其余情况不可用。Python 计算通过隔离的云端沙箱异步执行。
 - Web（网页端）没有 CLI SQLite（命令行本地轻量数据库）记忆和 scratchpad（运行追踪文件）。
 - Web（网页端）调仓是 `plan_portfolio_update` + `execute_portfolio_update` 两步；`execute_portfolio_update` 与 `run_python_research` 都声明了 AI SDK 的 `needsApproval: true`，确认边界在协议层，而不只是 system prompt（系统提示词）约定。
+- Web 审批签名优先使用独立的 `CHAT_TOOL_APPROVAL_SECRET`；迁移期缺失时对 `SUPABASE_SERVICE_ROLE_KEY` 做单向域分离派生，不直接复用或传播能绕过全部 RLS 的原值。
 - Web（网页端）的 `screen_stocks` 是读取最新漏斗结果，不是在用户请求时启动 CLI（命令行）后台漏斗。
 - **Loop 治理不与 CLI 同构**：内层 ReAct 由 Vercel AI SDK `streamText` 托管；自有代码只做 outer `decideAgentLoop` 续跑、审批归一化与前端 UX。不移植 CLI 的 prepareToolCall / steering / doom-loop / TurnPhase。
 
@@ -58,7 +59,9 @@ MCP（模型上下文协议）会从环境变量或本地 CLI（命令行）登�
 - `SUPABASE_ACCESS_TOKEN`
 - `SUPABASE_REFRESH_TOKEN`
 
-与 CLI（命令行）/ Web（网页端）的关键区别是：MCP 自身不做 memory（记忆）、compaction（上下文压缩）、retry（纠偏重试）、sub-agent（子智能体）或后台面板。它只返回一次工具调用结果，复杂编排由 Claude Code、Cursor 等 MCP（模型上下文协议）客户端完成。特别是 MCP 的 `update_portfolio` 直接调用 Python 工具，不经过 CLI `ToolRegistry` 的审批弹窗，因此确认责任在 MCP 宿主客户端。
+与 CLI（命令行）/ Web（网页端）的关键区别是：MCP 自身不做 memory（记忆）、compaction（上下文压缩）、retry（纠偏重试）、sub-agent（子智能体）或后台面板。它只返回一次工具调用结果，复杂编排由 Claude Code、Cursor 等 MCP（模型上下文协议）客户端完成。MCP 的写工具不经过 CLI `ToolRegistry` 的审批弹窗，所以服务端默认由 `tools/write_guard.py` 拒绝；只有运维者显式设置 `WYCKOFF_MCP_ALLOW_WRITES=1` 才放行。确认责任仍在 MCP 宿主客户端，但不能把“宿主可能会确认”当成服务端默认放行理由。
+
+CLI 的无人定时任务由本地 daemon 驱动。只有窄写工具 `set_stop_loss` 可自动执行；其他写操作保存到权限为 0600 的 SQLite 审批队列。`wyckoff approve list` 展示脱敏后的精确参数，`approve ok` 通过正常 ToolRegistry 执行并记录结果，失败不自动重试；待批项 12 小时后过期。
 
 ### 后续迭代计划：统一工具定义
 
