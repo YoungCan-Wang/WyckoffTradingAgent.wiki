@@ -35,7 +35,7 @@ Worker `/api/health` 和 Pages `/chat`，也可手动触发；它失败说明生
 | 盘前风险 → Step4 / 次日执行 | 状态缺失或过期按 fail-closed 禁新仓，不能用另一个 `NORMAL` 覆盖 |
 | 盘前动作 → OMS | 只使用 `EXIT / TRIM / HOLD / PROBE / ATTACK`；`CAUTION` 仅开放 PROBE，硬拦截状态只管理旧仓 |
 | 漏斗 → Signal Feedback | 漏斗先写 observation，feedback 晚些验收；只结算缺失/`pending` horizon，同股共享一次行情拉取 |
-| A 股漏斗 → 强势股复盘 | 漏斗上传不含 K 线的逐股 as-run trace；Review 按前一交易日精确下载，避免用新代码重跑旧日 |
+| A 股漏斗 → 强势股复盘 | 漏斗上传不含 K 线的逐股 as-run trace；Review 按前一交易日精确下载，输出结构化 JSON/Markdown，并展示逐层、跟踪、AI、开盘及盘中可交易状态；影子车道只观察、不写库 |
 | Signal Feedback → Reflection | 周五归因完成后在同一 workflow 续跑 shadow 反思；手动触发可立即补跑 |
 | 美股漏斗 → 推荐表现 | 美股收盘后同一 workflow 先写推荐、再刷新表现，不另起重复 runner |
 | Fetch snapshot → Backtest Grid | grid 只读 artifact；快照缺失时不要让每个并行 job 重新拉数据 |
