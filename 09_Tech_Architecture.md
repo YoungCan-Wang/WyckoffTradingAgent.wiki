@@ -74,6 +74,7 @@ Agent Runtime、工具审批、上下文、记忆、后台任务和委派的机�
 | CLI 状态、同步副本、记忆 | 本地 SQLite | 支持离线与跨会话能力 |
 | 回测输入 | Snapshot artifacts | 固定数据口径，避免并行任务重复拉行情 |
 | 强势股归因 | Daily Job review trace artifact | 保存逐股阶段与原因，不含 K 线；按交易日复用生产 as-run 证据，不新增 Supabase 存储 |
+| 外部资金佐证 | Tushare 主源，AkShare 条件降级 → signal observation | 按正式候选读取龙虎榜、融资融券、大宗交易、个股资金流和沪深股通观察字段；只做解释与 outcome 复盘，不直接改变候选或 OMS |
 
 持仓账本的所有应用写入口（CLI/MCP、Web 持仓页、Web Agent）在完整修改后统一刷新
 `portfolios.total_equity`：持仓按 TickFlow 最新可用报价计价，港美股按 ECB 参考汇率折算人民币。
@@ -85,6 +86,11 @@ Agent Runtime、工具审批、上下文、记忆、后台任务和委派的机�
 A 股漏斗中的 ETF 增强是独立旁路：ETF 只在 L3 共振时临时加入局部输入，不写回 A 股行情池或行业映射，
 因此不会进入 A 股市场广度、RPS、资金流和股票候选排序。`signal_pending` 则按
 `signal_date + code + signal_type` 幂等写入，同日任意状态的既有记录都会阻止重复 pending，跨日记录互不吞并。
+
+全市场日线主源返回部分缺口时，系统先查询当日停牌，只对仍应交易的代码启动降级链；质量门同时保留原始
+全池缺口和应交易覆盖率。ETF/LOF 缺口另用基金日线接口补齐。概念连续性从 Supabase 历史表读取并在审计中
+显示历史天数与连续主题数，避免把“历史可读但当日没有连续主线”误报为数据缺失。
+上证与创业板基准使用 Tushare、AkShare、Baostock 三层读取，降低单一网页链异常导致市场闸门失效的风险。
 
 当前表名、同步方向、缓存位置和 Actions 清单见主仓库
 [ARCHITECTURE.md](https://github.com/YoungCan-Wang/WyckoffTradingAgent/blob/main/docs/ARCHITECTURE.md)。

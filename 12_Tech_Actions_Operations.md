@@ -115,6 +115,7 @@ Review 是否具备 `actions: read`。定时任务不会静默启动完整全市
 4. registry 是否处于 `EXPERIMENTAL / RETIRED`；
 5. Shadow 模式是否真的写出 `signal_policy_shadow_runs`；
 6. 归因报告是否过期，正式 gate 是否仍被回测或人工复核阻断。
+7. 单票动态影子晋级还要检查 `FUNNEL_DYNAMIC_SHADOW_PROMOTION`、对应 regime 的 5 日 health 样本、起跳板结构和风险 blocker；晋级成功也只会增加 Step3 复核席位。
 
 已经是 `done` 的 horizon 不会重复写入或重拉行情；日志中的 `unsettled` 为零通常表示没有待结算数据，
 不是任务失效。策略反思只在周五定时运行或手动触发时执行。
