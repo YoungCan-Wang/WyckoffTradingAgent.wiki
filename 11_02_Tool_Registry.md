@@ -15,7 +15,7 @@ CLI（命令行）当前注册工具（以 `cli/tools.py` 为准）：
 | 风控 / 诊断 | `reassess_profile`、`diagnose_backend` |
 | 数据修改 | `update_portfolio`、`record_trade_fill` |
 
-`update_portfolio` 的 `add` 必须带合法建仓日 `buy_dt`（`YYYYMMDD` 或 `YYYY-MM-DD`），用户没说日期就先问，禁止猜今天。`update` 只改已有持仓的股数/成本，目标不存在时报错，不会在空账本插入无日期记录。`record_trade_fill` 按成交增量摊薄，不替代 `add`。
+`update_portfolio` 的 `add` 必须带合法建仓日 `buy_dt`（`YYYYMMDD` 或 `YYYY-MM-DD`），用户没说日期就先问，禁止猜今天。`update` 只改已有持仓的股数/成本，目标不存在时报错，不会在空账本插入无日期记录。`record_trade_fill` 按成交增量摊薄：已有仓空日期不覆盖原 `buy_dt`；对新仓则必须有合法建仓日，不能插入无日期多头。
 | 后台任务 | `check_background_tasks` |
 | 交互 / Skill（技能） | `ask_user_question`、`execute_skill` |
 | Sub-agent（子智能体）委派 | `delegate_to_research`、`delegate_to_analysis`、`delegate_to_trading` |
