@@ -25,6 +25,7 @@ Wiki 解释“为什么这样设计”；主仓库文档维护“代码现在如
 | 信息 | 唯一权威来源 |
 |------|--------------|
 | 安装、入口、基础配置 | [README.md](https://github.com/YoungCan-Wang/WyckoffTradingAgent/blob/main/README.md) |
+| 桌面端候选包、签名与发布 | [docs/DESKTOP_RELEASE.md](https://github.com/YoungCan-Wang/WyckoffTradingAgent/blob/main/docs/DESKTOP_RELEASE.md) |
 | 策略语义 | [README_STRATEGY.md](https://github.com/YoungCan-Wang/WyckoffTradingAgent/blob/main/README_STRATEGY.md) |
 | 技术架构、Actions 总表、数据表 | [docs/ARCHITECTURE.md](https://github.com/YoungCan-Wang/WyckoffTradingAgent/blob/main/docs/ARCHITECTURE.md) |
 | A 股阶段顺序与上下游数据流 | [docs/A_SHARE_FUNNEL_FLOW.md](https://github.com/YoungCan-Wang/WyckoffTradingAgent/blob/main/docs/A_SHARE_FUNNEL_FLOW.md) |
