@@ -59,6 +59,10 @@ A 股完整阶段顺序和写表关系见主仓库
 
 生产 React 通过统一的 API URL 调用独立 `wyckoff-api` Worker；Pages Functions 仅保留为同源兼容入口。Web API 公共中间件依次处理请求 ID、安全响应头、CORS 和 256 KiB 请求体上限，聊天 POST 在 Supabase JWT 鉴权后执行用户限流。配置 `UPSTASH_REDIS_REST_URL` 与 `UPSTASH_REDIS_REST_TOKEN` 时，额度由 Upstash Redis REST 跨 Worker 实例共享；未配置或 Redis 故障时使用本地软限流，并通过 `X-RateLimit-Backend` 标出 `local` 或 `local-fallback`。Redis 只保存可过期的协调状态，持仓、订单、信号和审计数据仍以 Supabase 为准。
 
+`main` 的 CI 成功后，Worker 只在 API、共享运行时或 Web 锁文件变化时自动部署该次 CI 的精确提交；部署后检查远程控制 Durable Object binding、迁移、健康端点和鉴权路由，再由生产健康检查同时确认 Worker 与 Pages。Cloudflare API Token 只需在 GitHub production environment 配置一次。
+
+桌面端日常 CI 产出短期候选包；正式发布只需推送与 `desktop/package.json` 一致的 `desktop-vX.Y.Z` tag。Actions 会自动完成 Windows 签名、macOS Developer ID 签名与公证、校验和和 GitHub Release。应用“设置 → 通用 → 软件更新”通过固定的 Pages 清单发现新版本，下载仍落在签名的 GitHub Release 资产。
+
 Web 的白名单用户可在明确确认后提交有限的 Python 研究计算：Worker 先写入用户隔离的 Redis `queued` 记录并发送到单并发 Cloudflare Queue，随后由消费者用 HMAC 交给 Vercel Node bridge，再进入无网络、自动删除的 Sandbox。POST 返回 `202` 和 `runId`；记录可查询，只有尚未领取的 `queued` 状态能取消。配置 Redis 后，沙箱额度服务不可用会拒绝创建（不会降级到本地计数）；每位用户同时只能有一个 `queued` 或 `running` 任务，防止单个用户占满全局串行队列。Queue 对 bridge、Redis 等瞬时异常最多重试三次，失败后进入死信队列并标记为 `failed`；Python 非零退出则是终态业务失败，不自动重跑。队列是至少一次投递，因此脚本只能是无外部副作用的有限研究计算，不能下单或写外部系统。每次执行用 `requestId` 和 `runId` 串联 Worker 与 bridge 的结构化日志，日志只记录状态、尝试次数、耗时、退出码、脚本字节数与资源用量，不记录脚本、输出、密钥或原始用户 ID。线上排查入口和变量说明以主仓库的 [ARCHITECTURE.md](https://github.com/YoungCan-Wang/WyckoffTradingAgent/blob/main/docs/ARCHITECTURE.md) 为准。
 
 Agent Runtime、工具审批、上下文、记忆、后台任务和委派的机制解释统一放在
