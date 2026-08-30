@@ -214,13 +214,15 @@ OpenAI-compatible provider（OpenAI 兼容模型适配层）有三类兼容处�
 2. 第三方端点不支持时逐步去掉不兼容参数。
 3. 对把工具调用输出成 `<tool_call>...</tool_call>` 文本的模型做兜底解析。
 
+本地或云端模型配置可以继续使用 `provider_name=deepseek`；CLI 会将它映射到 OpenAI-compatible transport，未显式填写 `base_url` 时使用 DeepSeek 官方 `/v1` 地址。
+
 流式读取由 `_iter_with_timeout()` 包装：生产者 daemon thread（守护线程）负责读 stream（流式响应），主线程从 queue（队列）取 chunk（流式片段）；60 秒无新 chunk 就抛出超时，避免 TCP 半开连接把 TUI 卡死。
 
 模型元数据由 `cli/model_registry.py` 和 `cli/model_metadata.py` 维护，覆盖 context window（上下文窗口）、reasoning（推理能力）和成本显示：
 
 - `wyckoff model cost <id> --context-window N` 可以显式保存模型上下文窗口。
 - 未显式配置时，`infer_context_window()` 会按模型名推断常见窗口；未知模型默认按 64K token（令牌）处理。
-- `FallbackProvider`（故障切换模型适配层）按默认模型和 fallback（备用模型）顺序尝试，只在限流、超时、网络错误和服务端错误等可恢复异常上切换；配置错误不会被静默吞掉。
+- `FallbackProvider`（故障切换模型适配层）按默认模型和 fallback（备用模型）顺序尝试，只在限流、超时、网络错误和服务端错误等可恢复异常上切换；TUI 状态栏显示实际活跃模型。默认模型发生可恢复错误后，无法构造的备用配置会记录并跳过，所有备用都不可用时仍返回默认模型的原始错误。
 
 ---
 
