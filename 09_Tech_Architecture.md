@@ -59,7 +59,7 @@ A 股完整阶段顺序和写表关系见主仓库
 
 生产 React 通过统一的 API URL 调用独立 `wyckoff-api` Worker；Pages Functions 仅保留为同源兼容入口。Web API 公共中间件依次处理请求 ID、安全响应头、CORS 和 256 KiB 请求体上限，聊天 POST 在 Supabase JWT 鉴权后执行用户限流。配置 `UPSTASH_REDIS_REST_URL` 与 `UPSTASH_REDIS_REST_TOKEN` 时，额度由 Upstash Redis REST 跨 Worker 实例共享；未配置或 Redis 故障时使用本地软限流，并通过 `X-RateLimit-Backend` 标出 `local` 或 `local-fallback`。Redis 只保存可过期的协调状态，持仓、订单、信号和审计数据仍以 Supabase 为准。
 
-`main` 的 CI 成功后，Worker 只在 API、共享运行时或 Web 锁文件变化时自动部署该次 CI 的精确提交；部署后检查远程控制 Durable Object binding、迁移、健康端点和鉴权路由，再由生产健康检查同时确认 Worker 与 Pages。Cloudflare API Token 只需在 GitHub production environment 配置一次。
+`main` 的 CI 成功后，Worker 只在 API、共享运行时或 Web 锁文件变化时自动部署该次 CI 的精确提交；工作流通过 `pnpm --filter @wyckoff/api run deploy` 显式调用 package script，避免被 pnpm 同名内置命令解析。部署后检查远程控制 Durable Object binding、迁移、健康端点和鉴权路由，再由生产健康检查同时确认 Worker 与 Pages。Cloudflare API Token 只需在 GitHub production environment 配置一次。
 
 桌面端日常 push/PR CI 只跑三平台 Electron 测试，不构建安装包；只有显式手动候选构建或调用仓库的 `desktop-release` Skill 才进入 Windows/macOS 打包任务，手动候选最多保留 1 天。该 Skill 校验 `main`、递增桌面版本、等待版本提交 CI 成功，再推送与 `desktop/package.json` 一致的 `desktop-vX.Y.Z` tag；Actions 随后生成校验和并发布 GitHub Release。每天 03:30 兜底删除超过 24 小时且至少 50 MB 的 Actions artifacts，正式 tag 发布复制到 GitHub Release 后立即删除临时 artifacts。为保持零付费，Windows 包不购买 Authenticode 证书，macOS 包只做临时签名、不使用 Apple Developer ID 公证；Release 标题和说明会明确系统可能出现的未知发布者或首次打开警告。应用“设置 → 通用 → 软件更新”通过固定的 Pages 清单发现新版本，下载仍落在该仓库的 GitHub Release 资产。
 
