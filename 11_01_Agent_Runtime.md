@@ -215,7 +215,7 @@ OpenAI-compatible provider（OpenAI 兼容模型适配层）有三类兼容处�
 2. 第三方端点不支持时逐步去掉不兼容参数。
 3. 对把工具调用输出成 `<tool_call>...</tool_call>` 文本的模型做兜底解析。
 
-本地或云端 `provider_name=deepseek` 配置会构造独立的 `DeepSeekProvider`，未显式填写 `base_url` 时使用官方 `/v1`。它显式发送 `thinking` / `reasoning_effort`，默认 32K 输出预算；工具调用、自动续写和 Loop Guard 纠偏都会保存 assistant 的 `reasoning_content`，即使该段只有推理、尚无正文也不会丢失历史。
+本地或云端 `provider_name=deepseek` 配置会构造独立的 `DeepSeekProvider`，未显式填写 `base_url` 时使用官方 `/v1`。只有官方 V4 才显式发送 `thinking` / `reasoning_effort` 并使用 1M 上下文、32K 输出预算；自定义代理保持普通 OpenAI-compatible 参数。工具调用、自动续写和 Loop Guard 纠偏都会保存 assistant 的 `reasoning_content`，即使该段只有推理、尚无正文也不会丢失历史。官方旧名称 `deepseek-chat` / `deepseek-reasoner` 会迁移到 Flash，并分别保留 `off` / `high` 语义。
 
 流式读取由 `_iter_with_timeout()` 包装：生产者 daemon thread（守护线程）负责读 stream（流式响应），主线程从 queue（队列）取 chunk（流式片段）；60 秒无新 chunk 就抛出超时，避免 TCP 半开连接把 TUI 卡死。
 

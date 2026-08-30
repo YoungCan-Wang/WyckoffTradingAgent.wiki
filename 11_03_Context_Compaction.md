@@ -5,7 +5,7 @@
 ### 4.1 触发判定与阈值计算 (Trigger & Threshold)
 为了防止多轮 ReAct 循环或大型工具数据爆发（Burst）时瞬间撑爆上下文，系统采用了保守的 **动态预留安全垫（Safety Reserve）** 策略：
 
-1. **上下文窗口推断 (Context Window)**：优先读取用户通过 `wyckoff model cost` 显式配置的窗口值。若未配置，则通过 `infer_context_window()` 按模型名称映射默认窗口大小（如 Claude 为 200K、Gemini 为 1M、DeepSeek V4 为 1M）。
+1. **上下文窗口推断 (Context Window)**：优先读取用户通过 `wyckoff model cost` 显式配置的窗口值。若未配置，则通过 `infer_context_window()` 按模型名称映射默认窗口大小（如 Claude 为 200K、Gemini 为 1M、DeepSeek V4 为 1M）。官方旧 DeepSeek 名称在 provider 构造时先迁移到 V4；同名自定义代理不继承 1M 假设。
 
 > [!NOTE]
 > 安全垫的设立是为了给大模型的 **回复内容、系统提示词、工具定义以及下一轮工具调用的临时返回数据** 预留出充足的空白空间。如果把上下文塞到 100% 满才压缩，大模型将直接因为没有空间说话而报错中断。

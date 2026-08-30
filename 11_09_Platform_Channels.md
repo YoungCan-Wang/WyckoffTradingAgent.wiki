@@ -14,6 +14,8 @@ Web（网页端）基础工具包括 13 个：
 
 当读盘室使用官方 `deepseek-v4-flash` 或 `deepseek-v4-pro` 时，主 Agent 走 Responses API，并注入服务端 `web_search`（非本机 CDP）。主 Agent 使用 `high` 思考和 32K 输出预算；嵌套研报/诊断 Chat 调用使用 `off`，避免小任务携带无效推理状态。搜索结果仅当轮有效；切换协议或供应商前会折叠历史中的服务端工具部件，避免非法 `tool_calls`。
 
+网页专项报告的无工具 Chat 请求不会回传会被官方忽略的历史 `reasoning_content`：纯推理截断时按 12K → 24K → 32K 提高预算重试，已有正文时只回传正文续写。严格完整输出仅限官方 V4；其他供应商和自定义代理保留原有截断正文返回语义。官方旧名称会按原思考模式迁移到 Flash。
+
 沙箱开启（`AGENT_SANDBOX_ENABLED=true`）且当前用户在白名单内时，`worker-chat.ts` 会额外注入 `run_python_research`（`needsApproval`，用户确认后进入云端沙箱异步执行），详见 [(十) 云端沙箱代码执行](11_10_Sandbox_Code_Execution)。
 
 与 CLI（命令行）的差异：

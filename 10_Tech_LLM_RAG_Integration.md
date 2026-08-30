@@ -16,7 +16,7 @@
 | Veto | 否决，命中重大负面信息后拦截候选股 |
 | Compliance | 合规，限制公开输出里不能出现不合规交易建议 |
 
-DeepSeek 官方 V4 Flash/Pro 不是按普通 OpenAI 兼容模型处理：系统识别 1M 上下文和 `off/low/high/max` 思考等级。读盘室主 Agent 使用 `high`，网页专项报告与后台结构化任务使用 `low`，读盘室嵌套 Chat 调用使用 `off`；思考和正文共享输出预算，命中长度上限时必须携带上一段正文及 `reasoning_content` 续写。
+DeepSeek 官方 V4 Flash/Pro 不是按普通 OpenAI 兼容模型处理：系统识别 1M 上下文和 `off/low/high/max` 思考等级。读盘室主 Agent 使用 `high`，网页专项报告与后台结构化任务使用 `low`，读盘室嵌套 Chat 调用使用 `off`。工具型 Agent 必须回传 `reasoning_content`；无工具报告中该字段会被官方忽略，因此纯推理截断时提高预算重试，有正文时只按正文续写。自定义代理保持普通兼容协议，不注入官方字段。
 
 ---
 
