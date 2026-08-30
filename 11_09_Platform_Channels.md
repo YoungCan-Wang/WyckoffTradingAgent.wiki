@@ -16,7 +16,7 @@ Web（网页端）基础工具包括 13 个：
 
 网页专项报告的无工具 Chat 请求不会回传会被官方忽略的历史 `reasoning_content`：纯推理截断时按 12K → 24K → 32K 提高预算重试，已有正文时只回传正文续写。严格完整输出仅限官方 V4；其他供应商和自定义代理保留原有截断正文返回语义。官方旧名称会按原思考模式迁移到 Flash。
 
-沙箱开启（`AGENT_SANDBOX_ENABLED=true`）且当前用户在白名单内时，`worker-chat.ts` 会额外注入 `run_python_research`（`needsApproval`，用户确认后进入云端沙箱异步执行），详见 [(十) 云端沙箱代码执行](11_10_Sandbox_Code_Execution)。
+沙箱开启（`AGENT_SANDBOX_ENABLED=true`）且当前用户是有效星球会员时，`worker-chat.ts` 会额外注入 `run_python_research`（`needsApproval`，用户确认后进入云端沙箱异步执行），详见 [(十) 云端沙箱代码执行](11_10_Sandbox_Code_Execution)。
 
 与 CLI（命令行）的差异：
 
