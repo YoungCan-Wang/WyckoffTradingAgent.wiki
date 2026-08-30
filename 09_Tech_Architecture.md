@@ -65,6 +65,8 @@ A 股完整阶段顺序和写表关系见主仓库
 
 Web 的星球会员可在明确确认后提交有限的 Python 研究计算：Worker 先写入用户隔离的 Redis `queued` 记录并发送到单并发 Cloudflare Queue，随后由消费者用 HMAC 交给 Vercel Node bridge，再进入无网络、自动删除的 Sandbox。POST 返回 `202` 和 `runId`；记录可查询，只有尚未领取的 `queued` 状态能取消。配置 Redis 后，沙箱额度服务不可用会拒绝创建（不会降级到本地计数）；每位用户同时只能有一个 `queued` 或 `running` 任务，防止单个用户占满全局串行队列。Queue 对 bridge、Redis 等瞬时异常最多重试三次，失败后进入死信队列并标记为 `failed`；Python 非零退出则是终态业务失败，不自动重跑。队列是至少一次投递，因此脚本只能是无外部副作用的有限研究计算，不能下单或写外部系统。每次执行用 `requestId` 和 `runId` 串联 Worker 与 bridge 的结构化日志，日志只记录状态、尝试次数、耗时、退出码、脚本字节数与资源用量，不记录脚本、输出、密钥或原始用户 ID。线上排查入口和变量说明以主仓库的 [ARCHITECTURE.md](https://github.com/YoungCan-Wang/WyckoffTradingAgent/blob/main/docs/ARCHITECTURE.md) 为准。
 
+星球会员身份与个人模型、行情配置是两条独立边界：会员能力不会注入 TickFlow/Tushare 或模型 Key，单股分析只在用户自己的行情配置真实就绪时开放。会员到期日在 Web 与 Worker 统一按 `Asia/Shanghai` 自然日判断。
+
 Agent Runtime、工具审批、上下文、记忆、后台任务和委派的机制解释统一放在
 [Agent 工作机制](11_Tech_Agent_Design) 系列；本页不复制工具清单。
 
