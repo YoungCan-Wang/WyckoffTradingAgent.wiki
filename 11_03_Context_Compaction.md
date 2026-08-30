@@ -5,7 +5,7 @@
 ### 4.1 触发判定与阈值计算 (Trigger & Threshold)
 为了防止多轮 ReAct 循环或大型工具数据爆发（Burst）时瞬间撑爆上下文，系统采用了保守的 **动态预留安全垫（Safety Reserve）** 策略：
 
-1. **上下文窗口推断 (Context Window)**：优先读取用户通过 `wyckoff model cost` 显式配置的窗口值。若未配置，则通过 `infer_context_window()` 按模型名称映射默认窗口大小（如 Claude 为 200K、Gemini 为 1M、DeepSeek 为 64K）。
+1. **上下文窗口推断 (Context Window)**：优先读取用户通过 `wyckoff model cost` 显式配置的窗口值。若未配置，则通过 `infer_context_window()` 按模型名称映射默认窗口大小（如 Claude 为 200K、Gemini 为 1M、DeepSeek V4 为 1M）。
 
 > [!NOTE]
 > 安全垫的设立是为了给大模型的 **回复内容、系统提示词、工具定义以及下一轮工具调用的临时返回数据** 预留出充足的空白空间。如果把上下文塞到 100% 满才压缩，大模型将直接因为没有空间说话而报错中断。
@@ -27,7 +27,7 @@ $$\text{Reserve} = \min\left(\max(16384, \min(\text{ContextWindow} \times 0.25, 
 
 | 模型类别 | 窗口容量 (Context Window) | 预留缓冲 (Reserve) | 压缩触发阈值 (Threshold) |
 |---|---:|---:|---:|
-| DeepSeek | 64K | 16.4K | **47.6K** |
+| DeepSeek V4 | 1M | 32.8K | **967.2K** |
 | GPT / 兼容端点常见模型 | 128K | 32K | **96K** |
 | Claude | 200K | 32.8K | **167.2K** |
 | Gemini 2 | 1M | 32.8K | **967.2K** |
@@ -189,7 +189,7 @@ Web 当前没有复用本页的 Python compaction，也没有调用 `prepareChat
 
 $$\text{Reserve} = \min\left(\max(16384, \min(\text{ContextWindow} \times 0.25, 32768)), \frac{\text{ContextWindow}}{2}\right)$$
 
-- **下限保底 (16,384)**：主要针对小窗口模型（如 64K 窗口的 DeepSeek-V3）。防止 25% 的比例（16K）被系统 Prompt 与工具定义直接占满，导致模型无可用输出空间。
+- **下限保底 (16,384)**：主要针对仍采用 64K 窗口的旧模型或未知模型。防止 25% 的比例（16K）被系统 Prompt 与工具定义直接占满，导致模型无可用输出空间。
 - **上限封顶 (32,768)**：针对巨型窗口模型（如 1M 窗口的 Gemini 2.0）。如果继续保留 25%（即 250K Tokens）会造成严重的缓存冷启动时延和 Token 浪费，因此硬性封顶在 32.8K。
 - **对半截断 (ContextWindow / 2)**：针对极小上下文窗口的特殊测试环境，确保安全垫不会超过模型可用容量的一半。
 
