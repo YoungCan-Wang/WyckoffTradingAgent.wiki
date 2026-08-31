@@ -23,7 +23,7 @@ Web（网页端）基础工具包括 13 个：
 - Web（网页端）没有本地 shell/file/`browser_research`（命令行、文件、本机 CDP 搜索）工具；公开网页检索在官方 DeepSeek V4 Flash/Pro 下走服务端 `web_search`，其余情况不可用。Python 计算通过隔离的云端沙箱异步执行。
 - Web（网页端）没有 CLI SQLite（命令行本地轻量数据库）记忆和 scratchpad（运行追踪文件）。
 - Web（网页端）调仓是 `plan_portfolio_update` + `execute_portfolio_update` 两步；`execute_portfolio_update` 与 `run_python_research` 都声明了 AI SDK 的 `needsApproval: true`，确认边界在协议层，而不只是 system prompt（系统提示词）约定。
-- Web 审批签名优先使用独立的 `CHAT_TOOL_APPROVAL_SECRET`；迁移期缺失时对 `SUPABASE_SERVICE_ROLE_KEY` 做单向域分离派生，不直接复用或传播能绕过全部 RLS 的原值。
+- Web 审批签名只使用至少 32 字符的独立 `CHAT_TOOL_APPROVAL_SECRET`，生产环境必需；不得复用或派生自能绕过全部 RLS 的 `SUPABASE_SERVICE_ROLE_KEY`。Worker 部署前检查 Secret 是否存在，生产 `/api/health` 会在缺失或强度不足时返回 503。
 - Web（网页端）的 `screen_stocks` 是读取最新漏斗结果，不是在用户请求时启动 CLI（命令行）后台漏斗。
 - **Loop 治理不与 CLI 同构**：内层 ReAct 由 Vercel AI SDK `streamText` 托管；自有代码只做 outer `decideAgentLoop` 续跑、审批归一化与前端 UX。不移植 CLI 的 prepareToolCall / steering / doom-loop / TurnPhase。
 
