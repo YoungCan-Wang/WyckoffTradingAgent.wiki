@@ -41,11 +41,22 @@ Worker `/api/health` 和 Pages `/chat`，也可手动触发；它失败说明生
 | Fetch snapshot → Backtest Grid | grid 只读 artifact；快照缺失时不要让每个并行 job 重新拉数据 |
 | Backtest Grid → 策略治理 | 结构化确认、稳定性和 walk-forward 是晋级证据；Actions 绿色不是 `pass` |
 | Backtest Grid → 历史消融 | A/M/P 默认不复跑；只有显式 `run_strategy_compare=true` 才额外启动五个全市场任务 |
+| 触发权重 → 触发分值 | 同一 workflow 的两个 job 用 `needs` 串起来，两者共用同一份 90 分钟的触发面板缓存；面板缓存只精确命中本轮，不留兜底，取不到直接失败 |
 | Maintenance → 滑动窗口表 | 只清理到期数据，不负责补跑失败的上游任务 |
 
 手动触发漏斗和 feedback 重叠时，feedback 只处理当时已落库的数据；遗漏 observation 会在下一次运行补上。
 A 股阶段顺序见主仓库
 [A_SHARE_FUNNEL_FLOW.md](https://github.com/YoungCan-Wang/WyckoffTradingAgent/blob/main/docs/A_SHARE_FUNNEL_FLOW.md)。
+
+**cron 间隔不构成执行顺序。** 实测 `schedule` 派发比 cron 时间晚 3~4.5 小时，而且顺序不可控——
+不是运行慢，是 GitHub 派发就晚。排查“某任务没跑”时先确认它是否只是还没派发，别按 cron 表推断
+几点出结果。也因此，B 要用 A 的产物就必须把两者放进同一个 workflow 用 `needs`：上面触发分值那条
+关系原本是两条 workflow 靠 40 分钟 cron 间隔接力，实跑直接失败在缺少触发面板。
+
+周六那一批评估任务之间错开 cron，只为分摊 Tushare / TickFlow 取数配额，不表示先后。它们各自上传
+各自的 artifact、彼此不下载，所以延迟和乱序当前不造成损失；要留意的是新加一个读同批产物的评估任务
+却仍靠错开 cron 接力。判别方法：读上游生产漏斗的 `daily-job-artifacts-*` 是安全的（90 天历史窗口、
+取不到就整节跳过），读同一批次里兄弟任务刚产出的东西才不安全——两者在 YAML 里长得一样，只能靠评审。
 
 ## 3. Secrets 与 Variables
 
@@ -107,7 +118,12 @@ Review 是否具备 `actions: read`。定时任务不会静默启动完整全市
 
 ### Signal Feedback 没有更新动态策略
 
-按顺序检查：
+先分清是“跑完了但没更新”还是“整轮直接失败”。后者表现为 `failed to load signal outcomes`，
+下面这些检查一条都用不上：根因在分页拉取，单页一个 504 就会掀掉整轮。已按 `TICKFLOW_*` 同样的口径
+加了重试，`SIGNAL_FEEDBACK_MAX_RETRIES` 默认 3、`SIGNAL_FEEDBACK_RETRY_BACKOFF_SECONDS` 默认 1；
+若仍反复失败，是 Supabase 侧持续不可用，不要靠调大重试次数硬扛。
+
+跑完了但没更新，按顺序检查：
 
 1. `signal_observations` 是否有新样本；
 2. `signal_outcomes.status` 是否仍为 `pending`；
