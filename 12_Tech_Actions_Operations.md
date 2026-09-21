@@ -47,7 +47,7 @@ Worker `/api/health` 和 Pages `/chat`，也可手动触发；它失败说明生
 | 美股漏斗 → 推荐表现 | 美股收盘后同一 workflow 先写推荐、再刷新表现，不另起重复 runner |
 | Fetch snapshot → Backtest Grid | grid 只读 artifact；快照缺失时不要让每个并行 job 重新拉数据 |
 | Backtest Grid → 策略治理 | 结构化确认、稳定性和 walk-forward 是晋级证据；Actions 绿色不是 `pass` |
-| Backtest Grid → 历史消融 | A/M/P 默认不复跑；只有显式 `run_strategy_compare=true` 才额外启动五个全市场任务 |
+| Backtest Grid → 历史消融 | A/M/P 默认不复跑；只有显式 `run_strategy_compare=true` 才额外启动 `amp`/`calib`/`two_track` 三片 × 各周期的全市场任务；单变体分片的产物必须落在 `backtest-strategy-<period>-<variant>/` 子目录，否则汇总报表静默缺组 |
 | 触发权重 → 触发分值 | 同一 workflow 的两个 job 用 `needs` 串起来，两者共用同一份 90 分钟的触发面板缓存；面板缓存只精确命中本轮，不留兜底，取不到直接失败 |
 | Maintenance → 滑动窗口表 | 只清理到期数据，不负责补跑失败的上游任务 |
 
