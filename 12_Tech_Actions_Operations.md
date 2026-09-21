@@ -6,6 +6,12 @@ Wiki 复制维护：唯一真源是 `.github/workflows/`，可读总表见主仓
 
 ## 1. 先确认真实运行状态
 
+### 独立午间研究行情传输
+
+本地12:00午间研究使用 TickFlow GET `/v1/quotes?universes=CN_Equity_A` 整池快照后本地筛选；补持仓与指数分别批量请求，`symbols` 为逗号分隔查询参数，不使用 POST JSON。历史日K默认且最多100只一批，184只拆100+84；分钟线使用专门的批量接口，其上限独立。禁止全池失败后逐股轮询；同轮复用核验过的上午快照，不跨日或混入午后。接口成功不是尽调成功，仍需记录覆盖缺口并守住不可执行门槛。本节不改变生产策略信号定义。
+
+独立午间研究以本次直接查询的线上 `USER_LIVE:<user_id>` 原表值为准。持仓、股数、成本、止损、现金及 state signature 的正常变化，以及 `updated_at` 未同步、滞后或缺失，仅作非阻断审计提示，不要求与历史一致，也不因此中止研究。必要时复查一次并采用最后成功读取的当前值。只有身份/项目不匹配、查询失败、组合缺失或必需数值不可用时，局部停用受影响的持仓动作计算；独立市场与消息研究继续。此规则不授权修改账户或放宽行情、原文尽调门槛。
+
 ```bash
 # 查看工作流和最近运行
 gh workflow list
@@ -35,6 +41,7 @@ Worker `/api/health` 和 Pages `/chat`，也可手动触发；它失败说明生
 | 盘前风险 → Step4 / 次日执行 | 状态缺失或过期按 fail-closed 禁新仓，不能用另一个 `NORMAL` 覆盖 |
 | 盘前动作 → OMS | 只使用 `EXIT / TRIM / HOLD / PROBE / ATTACK`；`CAUTION` 仅开放 PROBE，硬拦截状态只管理旧仓 |
 | 漏斗 → Signal Feedback | 漏斗先写 observation，feedback 晚些验收；只结算缺失/`pending` horizon，同股共享一次行情拉取 |
+| 因子 IC 评估 → IC 影子池 | 周六扫描只评估不下单；日频影子池用同窗口连续因子排序写 observation，不进推荐/OMS，也不进 health/registry |
 | A 股漏斗 → 强势股复盘 | 漏斗上传不含 K 线的逐股 as-run trace；Review 按前一交易日精确下载，输出结构化 JSON/Markdown，并展示逐层、跟踪、AI、开盘及盘中可交易状态；影子车道只观察、不写库 |
 | Signal Feedback → Reflection | 周五归因完成后在同一 workflow 续跑 shadow 反思；手动触发可立即补跑 |
 | 美股漏斗 → 推荐表现 | 美股收盘后同一 workflow 先写推荐、再刷新表现，不另起重复 runner |
