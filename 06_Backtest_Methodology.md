@@ -72,7 +72,7 @@ matrix 的唯一真源是 `.github/workflows/backtest_grid.yml`；修改参数�
 |------|--------|--------|
 | Phase 1：fetch | 每个活动周期各拉一次全量行情并生成快照 | 后续策略与参数 job 复用同一周期 artifact |
 | Phase 2：grid | 按周期和参数 matrix 并行回测 | 读 artifact 快照，不重复拉行情 |
-| Phase 2b：strategy_compare | 仅 `run_strategy_compare=true` 时按分片跑策略消融：`amp`（A/M/P 共享台账）、`calib`（I）、`two_track`（J，仅开 `enable_two_track_mode`） | A/M/P 已完成且未晋级；I/J 改变台账必须各自重跑全市场，默认关闭以节省算力 |
+| Phase 2b：strategy_compare | 仅 `run_strategy_compare=true` 时按分片跑策略消融：`amp`（A/M/P 共享台账）、`calib`（I） | A/M/P 已完成且未晋级；I 改变台账必须独立重跑全市场，默认关闭以节省算力。报表列出不合 `backtest-strategy-<period>-<variant>/` 命名而被忽略的产物目录，并按 signal_date+code 给出每组相对参照的边际成交 |
 | Phase 3：notify | 汇总结果推送飞书 | — |
 
 Phase 3 同时产出 `parameter_stability.json` 与 `walk_forward_validation.json`。前者检查最优参数周围是否存在
@@ -97,8 +97,10 @@ Q/S/T 也跨窗口不稳。
 
 因此 A/M/P 只保留手动复现，默认 Backtest Grid 不再运行策略消融；Q/R/S/T 实验 PR 关闭。报告仍要求
 真实 treatment exposure、五窗口全正、最大绝对回撤不超过 20% 和样本外有效，不能凭“相对少亏”晋级。
-Layer 2 两轨制（#476）走同一条路：变体 J 只开 `enable_two_track_mode`，与 A 单变量对照，跨窗口跑不出
-净正效应就连两轨制函数与变体 L/N 一起删，不接受 L2 通过率或单日召回这类代理指标。
+Layer 2 两轨制（#476）已按此否决：变体 J 只开 `enable_two_track_mode` 与 A 单变量对照，六窗口三胜三负、
+均值 +0.52pp 全部来自 recent_6m；J 新增 171 笔成交均收 −2.07%，差于其踢掉的 227 笔 −1.17%；1125 个交易日里
+1078 天 L2 放行更少，「提升召回」的前提为反。两轨制函数、`FunnelConfig` 参数与变体 J/L/N 已删除。研究结论
+发到 Issue 必须附生产 run 链接，改变候选集合的变体要看边际成交而不只看现金收益差。
 触发器阈值由独立的 `backtest_trigger_calibration.yml` 标定：每周期先抓一次快照，再按“周期 × 单阈值值”并行重跑，避免单个 job 串行网格超过 6 小时。报告必须收齐每个周期和阈值的矩阵产物，才能解释 SOS/Spring/LPS 的样本外结论。
 
 回放阶段会在每个历史区间开始时预计算各股票在全部交易日的历史终点位置，日循环按整数位置切片，并复用
