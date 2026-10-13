@@ -81,7 +81,7 @@ A 股最显著的特征之一：**板块一日游**。今天涨停的行业明�
 
 | 水温 | 含义 | 系统动作 |
 |------|------|---------|
-| NEUTRAL | 均线健康，正常市况（震荡轮动期） | 默认 `mainline_active`；生产纳入 `STEP4_BUY_BLOCK_REGIMES` 时降为 `execution_blocked`：保留 AI/shadow 对照，禁止正式推荐与新开仓，提示优先逢高缩减弱势仓位、收紧移动止损 |
+| NEUTRAL | 均线健康，正常市况（震荡轮动期） | 默认 `mainline_active`；生产纳入 `STEP4_BUY_BLOCK_REGIMES` 时降为 `execution_blocked`：保留 AI/shadow 对照，禁止正式推荐与新开仓，提示严禁追新、已有持仓严守既有止损、不加仓（依据是该档正式推荐绝对收益为负；主动减仓在持仓口径上未量过，不写） |
 | RISK_ON | 短线过热 | `overheat_shadow`：保留 AI/shadow 研究，禁止正式推荐和新开仓 |
 | PANIC_REPAIR / BEAR_REBOUND | 暴跌后修复候选，方向未确认 | `repair_review`：允许少量复核，但不写正式推荐、不新开仓 |
 | PANIC_REPAIR_CONFIRMED | 修复候选次日通过指数价格与全市场广度确认 | `repair_probe`：最多一只、单票不超过总资产5%的 PROBE；禁止 ATTACK、追价和自动扩仓 |
@@ -113,7 +113,7 @@ A 股最显著的特征之一：**板块一日游**。今天涨停的行业明�
 为解决大盘择时“回测过度拟合、样本外失灵”的问题（#452/#462/#470/#471）：
 - **方案 A 影子跟踪（Forward Shadow Mode）**：每日日常漏斗并行以中证全指（`000985`）评估 MA20 + 1% 缓冲 hurdle 的 `ALLOW`/`BLOCK` 裁决，结果打标写入 `strategy_signals` 表与研报的 `market_regime_shadow`。
 - **生产零阻断**：生产环境总门控保持 `enable_market_regime_gate=False`（零干扰、零阻断），在不伤害实盘与影子账户的前提下，积累真正无偏的前瞻实盘样本。
-- **离线回测消融**：在回测框架中通过策略变体（如 Variant Q/N）对照门控效果，必须满足跨全周期一致跑赢且扣费后为正才可申请晋级。
+- **离线回测消融**：在回测框架中通过策略变体（如 Variant R/N；Variant Q 已被 #467 否决）对照门控效果，必须满足跨全周期一致跑赢且扣费后为正才可申请晋级。
 
 ---
 

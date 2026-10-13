@@ -41,7 +41,7 @@ Worker `/api/health` 和 Pages `/chat`，也可手动触发；它失败说明生
 | 盘前风险 → Step4 / 次日执行 | 状态缺失或过期按 fail-closed 禁新仓，不能用另一个 `NORMAL` 覆盖 |
 | 盘前动作 → OMS | 只使用 `EXIT / TRIM / HOLD / PROBE / ATTACK`；`CAUTION` 仅开放 PROBE，硬拦截状态只管理旧仓 |
 | 漏斗 → Signal Feedback | 漏斗先写 observation，feedback 晚些验收；只结算缺失/`pending` horizon，同股共享一次行情拉取 |
-| 因子 IC 评估 → IC 影子池 | 周六扫描只评估不下单；日频影子池用同窗口连续因子排序写 observation，不进推荐/OMS，也不进 health/registry |
+| 因子 IC 评估 → IC 影子池 | 每月 10 日扫描只评估不下单；日频影子池用同窗口连续因子排序写 observation，不进推荐/OMS，也不进 health/registry |
 | A 股漏斗 → 强势股复盘 | 漏斗上传不含 K 线的逐股 as-run trace；Review 按前一交易日精确下载，输出结构化 JSON/Markdown，并展示逐层、跟踪、AI、开盘及盘中可交易状态；影子车道只观察、不写库 |
 | Signal Feedback → Reflection | 周五归因完成后在同一 workflow 续跑 shadow 反思；手动触发可立即补跑 |
 | 美股漏斗 → 推荐表现 | 美股收盘后同一 workflow 先写推荐、再刷新表现，不另起重复 runner |
@@ -60,7 +60,7 @@ A 股阶段顺序见主仓库
 几点出结果。也因此，B 要用 A 的产物就必须把两者放进同一个 workflow 用 `needs`：上面触发分值那条
 关系原本是两条 workflow 靠 40 分钟 cron 间隔接力，实跑直接失败在缺少触发面板。
 
-周六那一批评估任务之间错开 cron，只为分摊 Tushare / TickFlow 取数配额，不表示先后。它们各自上传
+周六那一批评估任务之间错开 cron，只为分摊 Tushare / TickFlow 取数配额，不表示先后。长窗口评估（排序权重、触发权重、动量闸门、因子 IC、形态前瞻）改为月频，统一在 UTC 22:10（北京次日 06:10）按 4/6/8/10/12 日错开：延迟后落在北京 06:10~10:40，避开工作日夜里推荐复价与 Signal Feedback 的取数时段。它们各自上传
 各自的 artifact、彼此不下载，所以延迟和乱序当前不造成损失；要留意的是新加一个读同批产物的评估任务
 却仍靠错开 cron 接力。判别方法：读上游生产漏斗的 `daily-job-artifacts-*` 是安全的（90 天历史窗口、
 取不到就整节跳过），读同一批次里兄弟任务刚产出的东西才不安全——两者在 YAML 里长得一样，只能靠评审。
