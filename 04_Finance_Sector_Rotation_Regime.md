@@ -81,13 +81,13 @@ A 股最显著的特征之一：**板块一日游**。今天涨停的行业明�
 
 | 水温 | 含义 | 系统动作 |
 |------|------|---------|
-| NEUTRAL | 均线健康，正常市况 | `mainline_active`：质量达标候选统一排序，最多 8 只、单行业最多 2 只 |
+| NEUTRAL | 均线健康，正常市况（震荡轮动期） | 默认 `mainline_active`；生产纳入 `STEP4_BUY_BLOCK_REGIMES` 时降为 `execution_blocked`：保留 AI/shadow 对照，禁止正式推荐与新开仓，提示优先逢高缩减弱势仓位、收紧移动止损 |
 | RISK_ON | 短线过热 | `overheat_shadow`：保留 AI/shadow 研究，禁止正式推荐和新开仓 |
 | PANIC_REPAIR / BEAR_REBOUND | 暴跌后修复候选，方向未确认 | `repair_review`：允许少量复核，但不写正式推荐、不新开仓 |
 | PANIC_REPAIR_CONFIRMED | 修复候选次日通过指数价格与全市场广度确认 | `repair_probe`：最多一只、单票不超过总资产5%的 PROBE；禁止 ATTACK、追价和自动扩仓 |
 | CAUTION | 情绪扰动、需要确认 | `confirmation_only`：只允许二次确认后的 PROBE，最多一只小仓位，禁止 ATTACK |
 | RISK_OFF | 均线空头排列，趋势向下 | 仅影子观察，不送 AI，不新开仓 |
-| CRASH / BLACK_SWAN | 广度断崖或盘前极端风险 | 全局禁止普通新仓，只影子观察 |
+| CRASH / BLACK_SWAN | 广度断崖或盘前极端风险 | 全局禁止普通新仓，只影子观察（`CRASH` 呈恐慌底特征，严禁追新但已有持仓未触止损切莫盲目割肉） |
 | UNKNOWN | benchmark 或盘前关键数据缺失 | fail-closed：只管理旧仓，数据恢复前禁止新开仓 |
 
 恐慌修复采用三日状态机：恐慌日为 `CRASH`；次日指数达到反弹阈值、上涨家数占比不低于60%且涨跌幅中位数为正，才进入 `PANIC_REPAIR`；再下一交易日指数收益不低于0%、上涨家数占比不低于50%且中位数不为负，才进入 `PANIC_REPAIR_CONFIRMED`。普通 `RISK_OFF` 的单日普涨不会直接升级为修复成立。
