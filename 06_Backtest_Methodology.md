@@ -73,6 +73,7 @@ matrix 的唯一真源是 `.github/workflows/backtest_grid.yml`；修改参数�
 | Phase 1：fetch | 每个活动周期各拉一次全量行情并生成快照 | 后续策略与参数 job 复用同一周期 artifact |
 | Phase 2：grid | 按周期和参数 matrix 并行回测 | 读 artifact 快照，不重复拉行情 |
 | Phase 2b：strategy_compare | 仅 `run_strategy_compare=true` 时按分片跑策略消融：`amp`（A/M/P 共享台账）、`calib`（I） | A/M/P 已完成且未晋级；I 改变台账必须独立重跑全市场，默认关闭以节省算力。报表列出不合 `backtest-strategy-<period>-<variant>/` 命名而被忽略的产物目录，并按 signal_date+code 给出每组相对参照的边际成交 |
+| Phase 2c：gate_baseline | 每个活动周期各跑两片：`--execution-regime-gate live` 与 `off`，退出与组合固定为 15 日 / -8% / +18% / slot_equal_4 | 生产闸门（STEP4 禁买集合 − 豁免）的净效果是 RISK_ON / NEUTRAL 一律禁买，参数格里永远没有牛市主升段的成交样本；off 组用同一快照回答「确认信号本身在被拦掉的水温里赚不赚钱」（#567）。闸门在台账阶段生效，两片各自独立算台账，不复用 grid 台账，也不受 dispatch 的 `execution_regime_gate` 输入影响 |
 | Phase 3：notify | 汇总结果推送飞书 | — |
 
 Phase 3 同时产出 `parameter_stability.json` 与 `walk_forward_validation.json`。前者检查最优参数周围是否存在
@@ -101,6 +102,13 @@ Layer 2 两轨制（#476）已按此否决：变体 J 只开 `enable_two_track_m
 均值 +0.52pp 全部来自 recent_6m；J 新增 171 笔成交均收 −2.07%，差于其踢掉的 227 笔 −1.17%；1125 个交易日里
 1078 天 L2 放行更少，「提升召回」的前提为反。两轨制函数、`FunnelConfig` 参数与变体 J/L/N 已删除。研究结论
 发到 Issue 必须附生产 run 链接，改变候选集合的变体要看边际成交而不只看现金收益差。
+
+Phase 3 还产出 `gate_baseline_report.md/json`，按 `backtest-gate-<period>-<gate>/` 目录配对 live 与 off，
+协议事先固定：每笔 `ret_pct`（已含买卖各 0.5% 摩擦）减去同持有窗口的上证与创业板指涨跌得到两列超额；
+均收与超额都给 bootstrap 95% CI；去掉收益最高的 1/3/5 笔后的均收用来暴露右尾依赖；live/off 按
+`signal_date+code` 配对，闸门拦掉的「仅 off」成交按水温单列。只有两基准的 CI 都不含 0 且同号才记正/负超额，
+六周期里不显著或负超额 ≥ 4 即判该组无跨周期超额。为此回测 `trades_*.csv` 新增 `bench_main_ret_pct` 与
+`bench_smallcap_ret_pct` 两列（入场按 T+1 开盘时基准同取开盘，出场取收盘）。
 触发器阈值由独立的 `backtest_trigger_calibration.yml` 标定：每周期先抓一次快照，再按“周期 × 单阈值值”并行重跑，避免单个 job 串行网格超过 6 小时。报告必须收齐每个周期和阈值的矩阵产物，才能解释 SOS/Spring/LPS 的样本外结论。
 
 回放阶段会在每个历史区间开始时预计算各股票在全部交易日的历史终点位置，日循环按整数位置切片，并复用
