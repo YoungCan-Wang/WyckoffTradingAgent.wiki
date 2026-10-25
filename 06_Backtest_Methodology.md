@@ -109,7 +109,7 @@ Phase 3 还产出 `gate_baseline_report.md/json`，按 `backtest-gate-<period>-<
 `signal_date+code` 配对，闸门拦掉的「仅 off」成交按水温单列。只有两基准的 CI 都不含 0 且同号才记正/负超额，
 六周期里不显著或负超额 ≥ 4 即判该组无跨周期超额。为此回测 `trades_*.csv` 新增 `bench_main_ret_pct` 与
 `bench_smallcap_ret_pct` 两列（入场按 T+1 开盘时基准同取开盘，出场取收盘）。
-触发器阈值由独立的 `backtest_trigger_calibration.yml` 标定：每周期先抓一次快照，再按“周期 × 单阈值值”并行重跑，避免单个 job 串行网格超过 6 小时。报告必须收齐每个周期和阈值的矩阵产物，才能解释 SOS/Spring/LPS 的样本外结论。
+触发器阈值由独立的 `backtest_trigger_calibration.yml` 标定：每周期先抓一次快照，再按“周期 × 单阈值值”并行重跑，避免单个 job 串行网格超过 6 小时。报告必须收齐每个周期和阈值的矩阵产物，才能解释 SOS/Spring/LPS 的样本外结论。周期与 Backtest Grid 一致（含 `bull_2025`），calibrate job 注入同一份 `STEP4_BUY_*` 闸门 env，否则 `live` 闸门会回退到硬编码集合、在标定里放行 RISK_ON / NEUTRAL，与生产方向相反。
 
 回放阶段会在每个历史区间开始时预计算各股票在全部交易日的历史终点位置，日循环按整数位置切片，并复用
 “日期已排序”标记，避免逐日逐股重复搜索和单调性扫描。它只优化行情访问路径，不改变信号、成交或退出口径。
