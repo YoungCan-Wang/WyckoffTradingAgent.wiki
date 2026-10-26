@@ -110,6 +110,8 @@ Phase 3 还产出 `gate_baseline_report.md/json`，按 `backtest-gate-<period>-<
 六周期里不显著或负超额 ≥ 4 即判该组无跨周期超额。为此回测 `trades_*.csv` 新增 `bench_main_ret_pct` 与
 `bench_smallcap_ret_pct` 两列（入场按 T+1 开盘时基准同取开盘，出场取收盘）。
 `rs` 片是对照组而非生产逻辑的代理：跳过漏斗，在同一快照上按 60 日涨幅减上证同期涨幅排序，过生产 L1 流动性/价格地板后取 `top_n`，同一代码 `hold_days` 内不重复入选，水温、闸门、入场、退出、摩擦与 wyckoff 片相同。`random` 片在同一流动性地板内按固定种子（`--control-seed`，按种子+日期派生，可复现）随机取 `top_n`，冷却与执行路径同 rs 片，量的是执行路径本身（T+1 开盘入场、-8%/+18% 不对称止损止盈、到期强制离场、摩擦）对任意选股的损耗。报告 `对照组` 一节并列三者的分周期超额，并按合并超额 CI 是否分离（两基准同向）逐个对照判 `wyckoff_below_<control>` / `wyckoff_above_<control>` / `indistinguishable`；单元表附 `止损/止盈/到期` 的 `exit_reason` 分布。判读规则跑前登记（#576）：wyckoff 与 random 重叠即选股层贡献为零、负超额归因执行结构；显著高于 random 才算漏斗有被执行吃掉的选股贡献；显著低于 random 则漏斗在主动挑差股。rs 回答的是「漏斗是否优于朴素排序」，random 回答的是「漏斗是否优于不选」。
+
+notify 还会用分片的水温序列（`selection_coverage_*.json`）与分片随产物带出的 `benchmark_main.csv` / `benchmark_smallcap.csv` 产出 `regime_timing_report.md/json`（#583）：不选股，只按水温决定持有还是空仓指数，T 日收盘判定、T+1 开盘切换、扣 ETF 佣金万一与滑点，变体 `buy_hold` / `avoid_hard_defense` / `risk_on_only` / `production_gate`。两个基准都满足「六基线周期收益胜持有 ≥ 4 且在场−离场次日均收 CI > 0」记 `timing_value`，只赢回撤记 `drawdown_only`，否则 `no_timing_value`。它回答的是「水温这个部件本身有没有择时价值」。
 触发器阈值由独立的 `backtest_trigger_calibration.yml` 标定：每周期先抓一次快照，再按“周期 × 单阈值值”并行重跑，避免单个 job 串行网格超过 6 小时。报告必须收齐每个周期和阈值的矩阵产物，才能解释 SOS/Spring/LPS 的样本外结论。周期与 Backtest Grid 一致（含 `bull_2025`），calibrate job 注入同一份 `STEP4_BUY_*` 闸门 env，否则 `live` 闸门会回退到硬编码集合、在标定里放行 RISK_ON / NEUTRAL，与生产方向相反。
 
 回放阶段会在每个历史区间开始时预计算各股票在全部交易日的历史终点位置，日循环按整数位置切片，并复用
