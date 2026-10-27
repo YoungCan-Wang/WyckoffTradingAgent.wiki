@@ -48,7 +48,7 @@ Worker `/api/health` 和 Pages `/chat`，也可手动触发；它失败说明生
 | Fetch snapshot → Backtest Grid | grid 只读 artifact；快照缺失时不要让每个并行 job 重新拉数据 |
 | Backtest Grid → 策略治理 | 结构化确认、稳定性和 walk-forward 是晋级证据；Actions 绿色不是 `pass` |
 | Backtest Grid → 历史消融 | A/M/P 默认不复跑；只有显式 `run_strategy_compare=true` 才额外启动 `amp`/`calib` 两片 × 各周期的全市场任务；单变体分片的产物必须落在 `backtest-strategy-<period>-<variant>/` 子目录，不合命名的目录会在报表里列为已忽略 |
-| Backtest Grid → 闸门基线 | `gate_baseline` 每个活动周期固定跑 live/off × wyckoff/rs/random 六片（各自独立算台账，36 个 job、并行度 12；wyckoff 片 bull_2025 约 2 小时，rs / random 片不跑漏斗、约 15 分钟），产物 `backtest-gate-<period>-<gate>-<strategy>-<run>` 在 notify 里下载到独立的 `gate_artifacts/`，不能混进 `artifacts/`——市场报告与飞书卡片按日期区间兜底归周期，off 组混入会被当成参数格单元计入「最佳参数」；汇总缺格只标 `incomplete`，不阻断飞书卡片；分片会把快照里的 `benchmark_main.csv` / `benchmark_smallcap.csv` 一起带进产物，notify 据此产出 `regime_timing_report.md/json`（水温纯择时基线，#583）；分片的 `market_sentiment_<stamp>.csv` 同时进产物，供同一报告的情绪周期变体使用 |
+| Backtest Grid → 闸门基线 | `gate_baseline` 每个活动周期固定跑 live/off × wyckoff/rs/random/reversal 八片（各自独立算台账，48 个 job、并行度 12；wyckoff 片 bull_2025 约 2 小时，rs / random / reversal 片不跑漏斗、约 15 分钟），产物 `backtest-gate-<period>-<gate>-<strategy>-<run>` 在 notify 里下载到独立的 `gate_artifacts/`，不能混进 `artifacts/`——市场报告与飞书卡片按日期区间兜底归周期，off 组混入会被当成参数格单元计入「最佳参数」；汇总缺格只标 `incomplete`，不阻断飞书卡片；分片会把快照里的 `benchmark_main.csv` / `benchmark_smallcap.csv` 一起带进产物，notify 据此产出 `regime_timing_report.md/json`（水温纯择时基线，#583）；分片的 `market_sentiment_<stamp>.csv` 同时进产物，供同一报告的情绪周期变体使用 |
 | 触发权重 → 触发分值 | 同一 workflow 的两个 job 用 `needs` 串起来，两者共用同一份 90 分钟的触发面板缓存；面板缓存只精确命中本轮，不留兜底，取不到直接失败 |
 | Maintenance → 滑动窗口表 | 只清理到期数据，不负责补跑失败的上游任务 |
 

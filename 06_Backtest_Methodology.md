@@ -73,7 +73,7 @@ matrix 的唯一真源是 `.github/workflows/backtest_grid.yml`；修改参数�
 | Phase 1：fetch | 每个活动周期各拉一次全量行情并生成快照 | 后续策略与参数 job 复用同一周期 artifact |
 | Phase 2：grid | 按周期和参数 matrix 并行回测 | 读 artifact 快照，不重复拉行情 |
 | Phase 2b：strategy_compare | 仅 `run_strategy_compare=true` 时按分片跑策略消融：`amp`（A/M/P 共享台账）、`calib`（I） | A/M/P 已完成且未晋级；I 改变台账必须独立重跑全市场，默认关闭以节省算力。报表列出不合 `backtest-strategy-<period>-<variant>/` 命名而被忽略的产物目录，并按 signal_date+code 给出每组相对参照的边际成交 |
-| Phase 2c：gate_baseline | 每个活动周期跑 `--execution-regime-gate live` / `off` × `--selection-strategy wyckoff` / `rs` / `random` 六片，退出与组合固定为 15 日 / -8% / +18% / slot_equal_4 | 生产闸门（STEP4 禁买集合 − 豁免）的净效果是 RISK_ON / NEUTRAL 一律禁买，参数格里永远没有牛市主升段的成交样本；off 组用同一快照回答「确认信号本身在被拦掉的水温里赚不赚钱」（#567）。闸门在台账阶段生效，两片各自独立算台账，不复用 grid 台账，也不受 dispatch 的 `execution_regime_gate` 输入影响 |
+| Phase 2c：gate_baseline | 每个活动周期跑 `--execution-regime-gate live` / `off` × `--selection-strategy wyckoff` / `rs` / `random` / `reversal` 八片，退出与组合固定为 15 日 / -8% / +18% / slot_equal_4 | 生产闸门（STEP4 禁买集合 − 豁免）的净效果是 RISK_ON / NEUTRAL 一律禁买，参数格里永远没有牛市主升段的成交样本；off 组用同一快照回答「确认信号本身在被拦掉的水温里赚不赚钱」（#567）。闸门在台账阶段生效，两片各自独立算台账，不复用 grid 台账，也不受 dispatch 的 `execution_regime_gate` 输入影响 |
 | Phase 3：notify | 汇总结果推送飞书 | — |
 
 Phase 3 同时产出 `parameter_stability.json` 与 `walk_forward_validation.json`。前者检查最优参数周围是否存在
@@ -109,7 +109,7 @@ Phase 3 还产出 `gate_baseline_report.md/json`，按 `backtest-gate-<period>-<
 `signal_date+code` 配对，闸门拦掉的「仅 off」成交按水温单列。只有两基准的 CI 都不含 0 且同号才记正/负超额，
 六周期里不显著或负超额 ≥ 4 即判该组无跨周期超额。为此回测 `trades_*.csv` 新增 `bench_main_ret_pct` 与
 `bench_smallcap_ret_pct` 两列（入场按 T+1 开盘时基准同取开盘，出场取收盘）。
-`rs` 片是对照组而非生产逻辑的代理：跳过漏斗，在同一快照上按 60 日涨幅减上证同期涨幅排序，过生产 L1 流动性/价格地板后取 `top_n`，同一代码 `hold_days` 内不重复入选，水温、闸门、入场、退出、摩擦与 wyckoff 片相同。`random` 片在同一流动性地板内按固定种子（`--control-seed`，按种子+日期派生，可复现）随机取 `top_n`，冷却与执行路径同 rs 片，量的是执行路径本身（T+1 开盘入场、-8%/+18% 不对称止损止盈、到期强制离场、摩擦）对任意选股的损耗。报告 `对照组` 一节并列三者的分周期超额，并按合并超额 CI 是否分离（两基准同向）逐个对照判 `wyckoff_below_<control>` / `wyckoff_above_<control>` / `indistinguishable`；单元表附 `止损/止盈/到期` 的 `exit_reason` 分布。判读规则跑前登记（#576）：wyckoff 与 random 重叠即选股层贡献为零、负超额归因执行结构；显著高于 random 才算漏斗有被执行吃掉的选股贡献；显著低于 random 则漏斗在主动挑差股。rs 回答的是「漏斗是否优于朴素排序」，random 回答的是「漏斗是否优于不选」。
+`rs` 片是对照组而非生产逻辑的代理：跳过漏斗，在同一快照上按 60 日涨幅减上证同期涨幅排序，过生产 L1 流动性/价格地板后取 `top_n`，同一代码 `hold_days` 内不重复入选，水温、闸门、入场、退出、摩擦与 wyckoff 片相同。`random` 片在同一流动性地板内按固定种子（`--control-seed`，按种子+日期派生，可复现）随机取 `top_n`，冷却与执行路径同 rs 片，量的是执行路径本身（T+1 开盘入场、-8%/+18% 不对称止损止盈、到期强制离场、摩擦）对任意选股的损耗。报告 `对照组` 一节并列三者的分周期超额，并按合并超额 CI 是否分离（两基准同向）逐个对照判 `wyckoff_below_<control>` / `wyckoff_above_<control>` / `indistinguishable`；单元表附 `止损/止盈/到期` 的 `exit_reason` 分布。判读规则跑前登记（#576）：wyckoff 与 random 重叠即选股层贡献为零、负超额归因执行结构；显著高于 random 才算漏斗有被执行吃掉的选股贡献；显著低于 random 则漏斗在主动挑差股。rs 回答的是「漏斗是否优于朴素排序」，random 回答的是「漏斗是否优于不选」。`reversal` 片是 rs 同一排序取最弱的 `top_n`（短期反转对照，#590）：rs 在 #579 显著低于 random，反转是 A 股最稳的截面效应；判定两步，先对 random 分离，再看自身合并超额 CI 下沿 > 0，只过第一步说明截面信号被换手与止损结构吃掉。
 
 notify 还会用分片的水温序列（`selection_coverage_*.json`）与分片随产物带出的 `benchmark_main.csv` / `benchmark_smallcap.csv` 产出 `regime_timing_report.md/json`（#583）：不选股，只按水温决定持有还是空仓指数，T 日收盘判定、T+1 开盘切换、扣 ETF 佣金万一与滑点，变体 `buy_hold` / `avoid_hard_defense` / `risk_on_only` / `production_gate`。两个基准都满足「六基线周期收益胜持有 ≥ 4 且在场−离场次日均收 CI > 0」记 `timing_value`，只赢回撤记 `drawdown_only`，否则 `no_timing_value`。它回答的是「水温这个部件本身有没有择时价值」。
 
