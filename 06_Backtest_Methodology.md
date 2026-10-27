@@ -112,6 +112,8 @@ Phase 3 还产出 `gate_baseline_report.md/json`，按 `backtest-gate-<period>-<
 `rs` 片是对照组而非生产逻辑的代理：跳过漏斗，在同一快照上按 60 日涨幅减上证同期涨幅排序，过生产 L1 流动性/价格地板后取 `top_n`，同一代码 `hold_days` 内不重复入选，水温、闸门、入场、退出、摩擦与 wyckoff 片相同。`random` 片在同一流动性地板内按固定种子（`--control-seed`，按种子+日期派生，可复现）随机取 `top_n`，冷却与执行路径同 rs 片，量的是执行路径本身（T+1 开盘入场、-8%/+18% 不对称止损止盈、到期强制离场、摩擦）对任意选股的损耗。报告 `对照组` 一节并列三者的分周期超额，并按合并超额 CI 是否分离（两基准同向）逐个对照判 `wyckoff_below_<control>` / `wyckoff_above_<control>` / `indistinguishable`；单元表附 `止损/止盈/到期` 的 `exit_reason` 分布。判读规则跑前登记（#576）：wyckoff 与 random 重叠即选股层贡献为零、负超额归因执行结构；显著高于 random 才算漏斗有被执行吃掉的选股贡献；显著低于 random 则漏斗在主动挑差股。rs 回答的是「漏斗是否优于朴素排序」，random 回答的是「漏斗是否优于不选」。
 
 notify 还会用分片的水温序列（`selection_coverage_*.json`）与分片随产物带出的 `benchmark_main.csv` / `benchmark_smallcap.csv` 产出 `regime_timing_report.md/json`（#583）：不选股，只按水温决定持有还是空仓指数，T 日收盘判定、T+1 开盘切换、扣 ETF 佣金万一与滑点，变体 `buy_hold` / `avoid_hard_defense` / `risk_on_only` / `production_gate`。两个基准都满足「六基线周期收益胜持有 ≥ 4 且在场−离场次日均收 CI > 0」记 `timing_value`，只赢回撤记 `drawdown_only`，否则 `no_timing_value`。它回答的是「水温这个部件本身有没有择时价值」。
+
+同一报告还带三个情绪周期变体：每次回测写出 `market_sentiment_<stamp>.csv`（全市场逐日涨停 / 跌停 / 触板 / 炸板 / 最高连板数，生产 `limit_pct` 与触板容差，前复权收盘对前收，创业板 2020-08-24 前按 10%），notify 取净涨停数（涨停 − 跌停）的 250 日分位打状态：< 20% `ice`、< 50% `ebb`、< 80% `warm`、其余 `climax`，不足 120 个观测日不打标签。`sentiment_follow`（warm / climax 在场）、`sentiment_not_ice`、`sentiment_ice_contrarian` 用与水温变体相同的成本与判定规则，报告按水温与情绪状态分别列「状态 → 次日指数收益」条件表。它检验游资口径的「赚钱效应 / 亏钱效应」能否作为指数择时信号。
 触发器阈值由独立的 `backtest_trigger_calibration.yml` 标定：每周期先抓一次快照，再按“周期 × 单阈值值”并行重跑，避免单个 job 串行网格超过 6 小时。报告必须收齐每个周期和阈值的矩阵产物，才能解释 SOS/Spring/LPS 的样本外结论。周期与 Backtest Grid 一致（含 `bull_2025`），calibrate job 注入同一份 `STEP4_BUY_*` 闸门 env，否则 `live` 闸门会回退到硬编码集合、在标定里放行 RISK_ON / NEUTRAL，与生产方向相反。
 
 回放阶段会在每个历史区间开始时预计算各股票在全部交易日的历史终点位置，日循环按整数位置切片，并复用
