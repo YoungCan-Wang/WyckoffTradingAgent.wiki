@@ -73,7 +73,7 @@ A 股最显著的特征之一：**板块一日游**。今天涨停的行业明�
 
 **核心结论：选股选得好，不如市场选得对。**
 
-先用指数相对 MA50/MA200 和 MA50 斜率输出 BULL / TRANSITION / BEAR 结构周期，再叠加市场广度判定短期水温。结构 BEAR 即使近 3 日反弹也保持 RISK_OFF；只有全市场广度真正转强才降为 BEAR_REBOUND 观察。当前系统不再用一个回测专用 `--regime-filter` 直接裁剪开仓数量，而是让水温进入三处实盘链路：
+先用指数相对 MA50/MA200 和 MA50 斜率输出 BULL / TRANSITION / BEAR 结构周期，再叠加市场广度判定短期水温。趋势结构的 RISK_ON 未获中期广度确认时回落 NEUTRAL，不再转为 CAUTION 试探；中期广度确认后当日广度转弱才进入 CAUTION。结构 BEAR 即使近 3 日反弹也保持 RISK_OFF；只有全市场广度真正转强才降为 BEAR_REBOUND 观察。结构路由（多头回踩与多头恐慌修复转 CAUTION，右侧站回 MA50 转 BEAR_REBOUND，过渡区破 MA50 转 NEUTRAL）目前只输出影子标签 `regime_route_shadow`，写入日志和影子账本计划的 `route:<rule>`，不改变水温与买入。在 BEAR_REBOUND / CAUTION 下屏蔽 `trend_breakout` 买点（车道层不产出，Step4、影子账本与回放按执行日水温拦截）。当前系统不再用一个回测专用 `--regime-filter` 直接裁剪开仓数量，而是让水温进入三处实盘链路：
 
 - 漏斗 AI 入口：生产按形态质量统一竞争，Trend / Accum 配额仅保留为动态策略 shadow 对照
 - loss guard：弱市、修复市、过热市会拦截低质量追涨
