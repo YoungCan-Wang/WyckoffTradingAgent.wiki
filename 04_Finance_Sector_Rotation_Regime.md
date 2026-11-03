@@ -46,6 +46,8 @@ A 股最显著的特征之一：**板块一日游**。今天涨停的行业明�
 | `sector_rotation` | 今日市场状态和板块水温，用来调仓位和惩罚高潮/派发 |
 | `theme_radar` | 中长线主题雷达，用概念热度历史和候选强度识别持续主线 |
 | `rotation_watch` | 主题雷达中的短周期 Shadow：用 5/10/20 日相对动量、5 日上涨宽度和热度识别正在升温的主题，只做报告提示 |
+| `cluster_watch` | 主题雷达中的抱团共振 Shadow：统计主题内 `MA50 > MA200` 多头占比与当日同频放量起跳股票数，识别政策/机构按篮子建仓的同频共振 |
+| `policy_discovery / squeeze_watch` | DeepSeek 实时政策解构引擎（`integrations/policy_discovery.py`）：自动将最新监管快讯转化为动态同义词 `dynamic_aliases`、政策扶持 `boost_themes` 与监管敲打 `squeeze_themes`（并入 `capital_migration.outflow`） |
 | `mainline_engine` | 把主题内核心票放入候选池，再用 timing gate 判断是否可买 |
 
 因此，主线票不是因为“概念热”就买，而是先进入视野，再等待回踩 MA20、平台再突破或缩量强承接。
