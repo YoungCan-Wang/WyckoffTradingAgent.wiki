@@ -72,7 +72,7 @@ matrix 的唯一真源是 `.github/workflows/backtest_grid.yml`；修改参数�
 |------|--------|--------|
 | Phase 1：fetch | 每个活动周期各拉一次全量行情并生成快照 | 后续策略与参数 job 复用同一周期 artifact |
 | Phase 2：grid | 按周期和参数 matrix 并行回测 | 读 artifact 快照，不重复拉行情 |
-| Phase 2b：strategy_compare | 仅 `run_strategy_compare=true` 时按分片跑策略消融：`amp`（A/M/P 共享台账）、`calib`（I） | A/M/P 已完成且未晋级；I 改变台账必须独立重跑全市场，默认关闭以节省算力。报表列出不合 `backtest-strategy-<period>-<variant>/` 命名而被忽略的产物目录，并按 signal_date+code 给出每组相对参照的边际成交 |
+| Phase 2b：strategy_compare / live_ablation | 仅 `run_strategy_compare=true` 时按分片跑 A/M/P（`amp`）与 I（`calib`）；或通过 `live_ablation_variants`（加 `only:` 前缀可跳过常规网格与基线分片）按单数 `--strategy-variant` 独立跑 `live` 基线消融（如 `S/T/U/V/ST/SU/TU/Q/R`） | A/M/P 已完成且未晋级；改变候选或触发规则的变体必须独立重跑全市场信号台账。`notify` 将 `backtest-strategy-*` 单独下载到 `strategy_artifacts/` 与参数格 `artifacts/` 物理隔离，列出不合 `backtest-strategy-<period>-<variant>/` 命名而被忽略的目录，并按 `signal_date+code` 给出相对参照的边际成交 |
 | Phase 2c：gate_baseline | 每个活动周期跑 `--execution-regime-gate live` / `off` × `--selection-strategy wyckoff` / `rs` / `random` / `reversal` 八片，退出与组合固定为 15 日 / -8% / +18% / slot_equal_4 | 生产闸门（STEP4 禁买集合 − 豁免）的净效果是 RISK_ON / NEUTRAL 一律禁买，参数格里永远没有牛市主升段的成交样本；off 组用同一快照回答「确认信号本身在被拦掉的水温里赚不赚钱」（#567）。闸门在台账阶段生效，两片各自独立算台账，不复用 grid 台账，也不受 dispatch 的 `execution_regime_gate` 输入影响 |
 | Phase 3：notify | 汇总结果推送飞书 | — |
 
