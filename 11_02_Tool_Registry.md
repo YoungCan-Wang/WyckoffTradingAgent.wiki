@@ -11,7 +11,7 @@ CLI（命令行）当前注册工具（以 `cli/tools.py` 为准）：
 
 | 类型 | 工具 |
 |---|---|
-| 金融分析 | `search_stock_by_name`、`analyze_stock`、`portfolio`、`get_market_overview`、`get_market_history`、`screen_stocks`、`generate_ai_report`、`generate_strategy_decision`、`query_history`、`evaluate_recommendation_events`、`run_backtest`、`research_hypothesis` |
+| 金融分析 | `search_stock_by_name`、`analyze_stock`、`portfolio`、`get_market_overview`、`get_market_history`、`screen_stocks`、`scan_slow_bull`、`generate_ai_report`、`generate_strategy_decision`、`query_history`、`evaluate_recommendation_events`、`run_backtest`、`research_hypothesis` |
 | 风控 / 诊断 | `reassess_profile`、`diagnose_backend` |
 | 数据修改 | `update_portfolio`、`record_trade_fill` |
 
@@ -48,7 +48,7 @@ CLI（命令行）当前注册工具（以 `cli/tools.py` 为准）：
 
 当前后台工具：
 
-`screen_stocks`、`generate_ai_report`、`generate_strategy_decision`、`evaluate_recommendation_events`、`run_backtest`
+`screen_stocks`、`scan_slow_bull`、`generate_ai_report`、`generate_strategy_decision`、`evaluate_recommendation_events`、`run_backtest`
 
 ---
 返回 [系列索引](11_Tech_Agent_Design)
