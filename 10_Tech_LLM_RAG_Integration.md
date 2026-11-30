@@ -52,7 +52,7 @@ AI 不直接看原始数据，也不直接下单。它夹在"已经过滤好的�
 - 入口：`workflows/step3_batch_report.py`
 - 输入：Step2 候选股 + 结构化特征切片
 - 输出：三阵营分类（逻辑破产 / 储备营地 / 起跳板）
-- 漏斗默认：`STEP3_LLM_PROVIDER=efficiency`，失败回落 `gemini`
+- 漏斗默认：`STEP3_LLM_PROVIDER=efficiency`，失败优先回落 `deepseek`（`deepseek-v4-flash`），再由 `gemini` 兜底（Step3 合规简报与 Step4 再平衡同步按 `deepseek -> gemini` 优先级回退）
 - 漏斗推送另保留 A/B/C≥2、当日写入 `recommendation_tracking` 的精简形态观察（默认最多 20 只）；同一股票的多个达标信号合并显示为“双/多 Wyckoff 形态共振”，入表 `signal_types` 保留全部信号。它不是 Step3 送审或买入清单，完整 L4/主线池仍只保留在结构化运行数据中
 - 角色提示明确设定为“理查德·D·威科夫本人”，但证据约束优先：模型只能引用输入量价事实做风险审计，不能把叙事或信心值当作上涨概率
 - 附产物：合规版市场观察简报（脱敏统计，不含个股代码）
