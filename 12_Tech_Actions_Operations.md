@@ -28,8 +28,8 @@ gh run download <run-id> --dir /tmp/wyckoff-run
 - `completed / success`：步骤和 artifact 生成完成，不代表策略证据通过。
 - `completed / failure`：先看失败 job，再判断是配置、数据源、代码还是 artifact 契约问题。
 
-盘前风险由 Codex Automation 调用 `workflow_dispatch`，不是 GitHub cron；没有 schedule 记录不等于未配置。
-所有定时 workflow 也可手动补跑，但补跑前要确认交易日、目标日期和并发组。
+核心日常工作流（`premarket_risk`、`sector_continuity`、`wyckoff_funnel_hk`、`wyckoff_funnel`、`recommendation_tracking_reprice`、`signal_feedback`、`wyckoff_funnel_us`）均已停用晚点高达 20+ 小时的 GitHub `on: schedule`，统一由 Cloudflare Worker（`wyckoff-api` `scheduled()`，配置于 `web/apps/api/wrangler.toml` `[triggers]`）准点调用 GitHub REST API `workflow_dispatch` 秒级发车；没有 `schedule` 事件记录属于正常现象（排查时看 `event=workflow_dispatch` 与 Cloudflare Worker Cron Events）。
+评估类工作流（`regime_forward_eval`、`factor_ic_eval`、`exit_attribution` 等）及私人实盘 `nav_snapshot` / 实验 `t4_shadow` 已暂停自动定时，保留手动补跑入口。
 
 排查 Web 部署问题时先看 `Web deployment health`：它在 `main` 的 CI 成功后自动从 GitHub runner 轮询
 Worker `/api/health` 和 Pages `/chat`，也可手动触发；它失败说明生产部署不可达，而不是策略任务出错。
@@ -41,9 +41,9 @@ Worker `/api/health` 和 Pages `/chat`，也可手动触发；它失败说明生
 | 盘前风险 → Step4 / 次日执行 | 状态缺失或过期按 fail-closed 禁新仓，不能用另一个 `NORMAL` 覆盖 |
 | 盘前动作 → OMS | 只使用 `EXIT / TRIM / HOLD / PROBE / ATTACK`；`CAUTION` 仅开放 PROBE，硬拦截状态只管理旧仓 |
 | 漏斗 → Signal Feedback | 漏斗先写 observation，feedback 晚些验收；只结算缺失/`pending` horizon，同股共享一次行情拉取 |
-| 因子 IC 评估 → IC 影子池 | 每月 10 日扫描只评估不下单；日频影子池用同窗口连续因子排序写 observation，不进推荐/OMS，也不进 health/registry |
+| 因子 IC 评估 → IC 影子池 | 按需手动扫描只评估不下单；日频影子池用同窗口连续因子排序写 observation，不进推荐/OMS，也不进 health/registry |
 | A 股漏斗 → 强势股复盘 | 漏斗上传不含 K 线的逐股 as-run trace；Review 按前一交易日精确下载，输出结构化 JSON/Markdown，并展示逐层、跟踪、AI、开盘及盘中可交易状态；影子车道只观察、不写库 |
-| Signal Feedback → Reflection | 周五归因完成后在同一 workflow 续跑 shadow 反思；手动触发可立即补跑 |
+| Signal Feedback → Reflection | Worker 周五派发传入 `run_weekly_reflection=true`（周一至周四传入 `false`），在同一 workflow 续跑 shadow 反思；手动触发默认 `auto` 立即补跑 |
 | 美股漏斗 → 推荐表现 | 美股收盘后同一 workflow 先写推荐、再刷新表现，不另起重复 runner |
 | Fetch snapshot → Backtest Grid | grid 只读 artifact；快照缺失时不要让每个并行 job 重新拉数据 |
 | Backtest Grid → 策略治理 | 结构化确认、稳定性和 walk-forward 是晋级证据；Actions 绿色不是 `pass` |
@@ -56,15 +56,7 @@ Worker `/api/health` 和 Pages `/chat`，也可手动触发；它失败说明生
 A 股阶段顺序见主仓库
 [A_SHARE_FUNNEL_FLOW.md](https://github.com/YoungCan-Wang/WyckoffTradingAgent/blob/main/docs/A_SHARE_FUNNEL_FLOW.md)。
 
-**cron 间隔不构成执行顺序。** 实测 `schedule` 派发比 cron 时间晚 3~4.5 小时，而且顺序不可控——
-不是运行慢，是 GitHub 派发就晚。排查“某任务没跑”时先确认它是否只是还没派发，别按 cron 表推断
-几点出结果。也因此，B 要用 A 的产物就必须把两者放进同一个 workflow 用 `needs`：上面触发分值那条
-关系原本是两条 workflow 靠 40 分钟 cron 间隔接力，实跑直接失败在缺少触发面板。
-
-周六那一批评估任务之间错开 cron，只为分摊 Tushare / TickFlow 取数配额，不表示先后。长窗口评估（排序权重、触发权重、动量闸门、因子 IC、形态前瞻）改为月频，统一在 UTC 22:10（北京次日 06:10）按 4/6/8/10/12 日错开：延迟后落在北京 06:10~10:40，避开工作日夜里推荐复价与 Signal Feedback 的取数时段。它们各自上传
-各自的 artifact、彼此不下载，所以延迟和乱序当前不造成损失；要留意的是新加一个读同批产物的评估任务
-却仍靠错开 cron 接力。判别方法：读上游生产漏斗的 `daily-job-artifacts-*` 是安全的（90 天历史窗口、
-取不到就整节跳过），读同一批次里兄弟任务刚产出的东西才不安全——两者在 YAML 里长得一样，只能靠评审。
+**cron 间隔不构成执行顺序。** 公开仓实测 GitHub `on: schedule` 派发比 cron 时间晚 3~22 小时且顺序不可控，故核心日常作业已迁至准点的 Cloudflare Worker Cron Trigger 派发 `workflow_dispatch`。但即便准点派发，若 B 强依赖同一批次 A 的运行产物，仍应优先放进同一个 workflow 用 `needs` 串联。判别方法：读上游生产漏斗的 `daily-job-artifacts-*` 是安全的（90 天历史窗口、取不到就整节跳过），读同一批次里兄弟任务刚产出的东西才需要 `needs` 保证。
 
 ## 3. Secrets 与 Variables
 
@@ -72,6 +64,7 @@ A 股阶段顺序见主仓库
 
 | 能力 | 配置类别 |
 |------|----------|
+| Cloudflare Worker 准点派发 Actions | Worker Secret `GH_ACTIONS_DISPATCH_TOKEN`（仅授予本仓 `Actions: Read and write` 的 Fine-grained PAT；未配置时记录 `workflow_scheduler.missing_token` 且不重试）；可选暂停开关 `GH_WORKFLOW_SCHEDULER_DISABLED=true` |
 | AI 研报、Step4、持仓诊断 | 对应 provider 的 API key、model；无默认 endpoint 时再配 base URL |
 | A/H/US 行情 | 对应市场启用的数据源 key 与套餐权限 |
 | 持仓总权益折算 | 默认使用 ECB 参考汇率；若券商口径不同，配置 `PORTFOLIO_HKD_CNY_RATE` / `PORTFOLIO_USD_CNY_RATE` |
