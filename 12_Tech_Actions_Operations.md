@@ -50,7 +50,7 @@ Worker `/api/health` 和 Pages `/chat`，也可手动触发；它失败说明生
 | Backtest Grid → 策略消融 | A/M/P 默认不复跑；`run_strategy_compare=true` 时额外启动 `amp`/`calib` 分片；`live_ablation_variants` 按需启动基于 `live` 的独立台账消融 `live_ablation` 分片（加 `only:` 前缀仅跑消融、跳过 `grid` 与基线矩阵，最长周期优先调度）。单变体分片产物必须落在 `backtest-strategy-<period>-<variant>/` 子目录，`notify` 统一将其下载至独立的 `strategy_artifacts/` 汇总（与 `artifacts/` 物理隔离），不合命名的目录会在报表里列为已忽略 |
 | Backtest Grid → 闸门基线 | `gate_baseline` 每个活动周期固定跑 live/off × wyckoff/rs/random/reversal 八片（各自独立算台账，48 个 job、并行度 12；wyckoff 片 bull_2025 约 2 小时，rs / random / reversal 片不跑漏斗、约 15 分钟），产物 `backtest-gate-<period>-<gate>-<strategy>-<run>` 在 notify 里下载到独立的 `gate_artifacts/`，不能混进 `artifacts/`——市场报告与飞书卡片按日期区间兜底归周期，off 组混入会被当成参数格单元计入「最佳参数」；汇总缺格只标 `incomplete`，不阻断飞书卡片；分片会把快照里的 `benchmark_main.csv` / `benchmark_smallcap.csv` 一起带进产物，notify 据此产出 `regime_timing_report.md/json`（水温纯择时基线，#583）；分片的 `market_sentiment_<stamp>.csv` 同时进产物，供同一报告的情绪周期变体使用；`exit_baseline` 另跑 7 周期 × wyckoff/random/一组轮换对照（当前 quality，#601；读快照 `financial_history.json`）21 片（并行度 7，闸门 off，六个退出单元共用台账），产物 `backtest-exit-<period>-<strategy>-<run>` 下载到独立的 `exit_artifacts/`，notify 产出 `exit_baseline_report.md/json`（#597）；`leader_baseline` 再跑 7 周期 × random/limit_random/limit_leader 21 片（并行度 7，闸门 off，1/2/3/5 日只到期共用台账），产物 `backtest-leader-<period>-<strategy>-<run>` 下载到 `leader_artifacts/`，notify 用 `--spec leader` 产出 `leader_baseline_report.md/json`（#603） |
 | 触发权重 → 触发分值 | 同一 workflow 的两个 job 用 `needs` 串起来，两者共用同一份 90 分钟的触发面板缓存；面板缓存只精确命中本轮，不留兜底，取不到直接失败 |
-| Maintenance → 滑动窗口表 | 只清理到期数据，不负责补跑失败的上游任务 |
+| Maintenance → 滑动窗口表 / 影子充值 | 默认清理到期数据（不补跑上游）；手动传入 `shadow_topup_amount` + `shadow_topup_id` 时仅执行影子账户幂等现金充值 |
 
 手动触发漏斗和 feedback 重叠时，feedback 只处理当时已落库的数据；遗漏 observation 会在下一次运行补上。
 A 股阶段顺序见主仓库
